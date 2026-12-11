@@ -48,9 +48,16 @@ Conseil : fixe une limite de dépense mensuelle (ex. 10 €) dans la console Ant
 1. Crée un Google Sheet vide.
 2. Extensions > Apps Script. Remplace le code par celui de `apps-script/Code.gs`. Enregistre.
 3. Déployer > Nouveau déploiement > type « Application Web ». Exécuter en tant que : moi. Accès : tout le monde. Déployer, autorise.
-4. Copie l'adresse qui finit par `/exec`, colle-la dans l'appli : Réglages > Adresse du Google Sheet. Appuie sur « Envoyer une ligne de test ».
+4. Copie l'adresse qui finit par `/exec`, colle-la dans l'appli : Réglages > Adresse du Google Sheet. Appuie sur « Tester et synchroniser ».
 
-L'adresse `/exec` permet à qui la connaît d'ajouter des lignes : ne la partage pas.
+Les fiches vont dans l'onglet « Fiches » : une ligne par fiche, mise à jour à chaque modification. À l'ouverture, l'appli récupère l'historique du Sheet. « Vider l'historique » (écran Fiches) efface le téléphone et le Sheet.
+Le script vérifie le code d'accès (`CODE` en haut de `Code.gs`). Après une mise à jour du script : Déployer > Gérer les déploiements > crayon > Version : nouvelle version, pour garder la même adresse.
+
+## Code d'accès
+L'appli demande un code (1893 par défaut). Le serveur refuse les appels sans le bon code. Pour le changer : variable `CODE_ACCES` dans Vercel, et `CODE` dans le script Google.
+
+## Hors réseau
+Sans réseau, le débrief (texte, photo, enregistrement) est gardé sur le téléphone. Au retour du réseau, il est transcrit et analysé automatiquement, et la fiche est marquée « À vérifier ».
 
 ## Fichiers
 - `public/index.html` : les écrans

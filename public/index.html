@@ -17,6 +17,17 @@
 </head>
 <body>
   <div class="ciel" aria-hidden="true"></div>
+
+  <!-- Écran de verrouillage : code d'accès -->
+  <div id="verrou" class="verrou" hidden>
+    <form id="form-verrou" class="verrou-boite">
+      <div class="marque"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></div>
+      <p class="aide">Entre ton code d'accès</p>
+      <input id="verrou-code" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="Code d'accès">
+      <button class="btn principal" type="submit">Entrer</button>
+      <p id="verrou-info" class="petit centre"></p>
+    </form>
+  </div>
   <header>
     <div class="marque"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></div>
     <span id="badge-demo" class="badge" hidden>démo</span>
@@ -29,6 +40,7 @@
         <h1 class="titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
         <p class="aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
       </div>
+      <div id="file-attente" class="bandeau" hidden></div>
       <button id="btn-micro" class="micro" aria-label="Dicter le débrief">
         <span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span><span id="micro-label">Appuie pour dicter</span>
       </button>
@@ -74,7 +86,10 @@
         <h2 class="titre-ecran">Mes fiches</h2>
         <button id="btn-csv" class="btn secondaire petit-btn">Exporter CSV</button>
       </div>
+      <div id="stats"></div>
+      <h2>Historique</h2>
       <div id="liste-fiches"></div>
+      <button id="btn-vider" class="btn lien danger">Vider l'historique</button>
     </section>
 
     <!-- 5. Réglages -->
@@ -86,11 +101,13 @@
       <label>Adresse du Google Sheet (Apps Script)
         <input id="reglage-sheets" type="url" placeholder="https://script.google.com/macros/s/.../exec">
       </label>
-      <p class="petit">Laisse vide pour garder les fiches seulement sur ce téléphone. Voir le guide pour créer l'adresse.</p>
-      <button id="btn-test-sheets" class="btn secondaire">Envoyer une ligne de test</button>
+      <p class="petit">Sauvegarde automatique : chaque fiche créée ou modifiée part dans le Sheet, et l'historique est récupéré à l'ouverture de l'appli. Laisse vide pour garder les fiches seulement sur ce téléphone.</p>
+      <button id="btn-test-sheets" class="btn secondaire">Tester et synchroniser</button>
       <p id="etat-reglages" class="petit"></p>
       <hr>
-      <p class="petit">Les fiches sont stockées sur ce téléphone. Aucun enregistrement du rendez-vous : seul ton débrief après la visite est envoyé à l'IA.</p>
+      <button id="btn-verrouiller" class="btn secondaire">Verrouiller l'appli</button>
+      <hr>
+      <p class="petit">Les fiches sont stockées sur ce téléphone, et dans ton Google Sheet si tu l'as branché. Aucun enregistrement du rendez-vous : seul ton débrief après la visite est envoyé à l'IA.</p>
     </section>
   </main>
 

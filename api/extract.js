@@ -4,6 +4,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { codeOk } from "./_acces.js";
 
 // La fiche que l'IA doit remplir. Chaîne vide quand l'info n'a pas été dite.
 export const Fiche = z.object({
@@ -79,6 +80,7 @@ function ficheDemo(texte) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ erreur: "POST uniquement" });
+  if (!codeOk(req)) return res.status(401).json({ erreur: "Code d'accès incorrect" });
 
   const { texte = "", photo = null, aujourdhui, prenom = "" } = req.body || {};
   if (!texte.trim() && !photo) return res.status(400).json({ erreur: "Débrief vide" });

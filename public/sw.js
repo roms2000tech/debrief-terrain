@@ -1,6 +1,6 @@
 // Service worker : permet l'installation et l'ouverture de l'appli sans réseau.
 // Change VERSION à chaque mise à jour des fichiers pour forcer le rafraîchissement.
-const VERSION = "v6";
+const VERSION = "v7";
 const FICHIERS = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -12,7 +12,9 @@ self.addEventListener("activate", (e) => {
   self.clients.claim();
 });
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET" || new URL(e.request.url).pathname.startsWith("/api/")) return;
+  const url = new URL(e.request.url);
+  // Ni le serveur de l'appli (/api/) ni le Google Sheet : toujours en direct
+  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || /(^|\.)(google|googleusercontent)\.com$/.test(url.hostname)) return;
   // Réseau d'abord, cache si hors ligne
   e.respondWith(
     fetch(e.request)

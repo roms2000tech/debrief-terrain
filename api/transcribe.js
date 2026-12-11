@@ -3,6 +3,8 @@
 // Service utilisé selon la clé présente dans Vercel :
 //   GROQ_API_KEY    -> Whisper large v3 turbo chez Groq (très rapide, ~0,07 centime/minute, offre gratuite)
 //   MISTRAL_API_KEY -> Voxtral chez Mistral (France, serveurs en Europe, ~0,35 centime/minute)
+import { codeOk } from "./_acces.js";
+
 const SERVICES = {
   groq: { cle: "GROQ_API_KEY", url: "https://api.groq.com/openai/v1/audio/transcriptions", modele: "whisper-large-v3-turbo" },
   mistral: { cle: "MISTRAL_API_KEY", url: "https://api.mistral.ai/v1/audio/transcriptions", modele: "voxtral-mini-transcribe-3" },
@@ -14,6 +16,7 @@ export default async function handler(req, res) {
   // GET : l'appli demande si la transcription est disponible
   if (req.method === "GET") return res.status(200).json({ disponible: !!service });
   if (req.method !== "POST") return res.status(405).json({ erreur: "POST uniquement" });
+  if (!codeOk(req)) return res.status(401).json({ erreur: "Code d'accès incorrect" });
   if (!service) return res.status(501).json({ erreur: "Transcription non configurée (ajoute GROQ_API_KEY dans Vercel)" });
 
   const { audio, type = "audio/mp4" } = req.body || {};

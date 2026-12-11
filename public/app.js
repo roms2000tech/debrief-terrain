@@ -22,6 +22,51 @@ const stock = {
   regler: (cle, val) => localStorage.setItem("reglage-" + cle, val),
 };
 
+// ---------- Code d'accès ----------
+const codeAcces = () => localStorage.getItem("code-acces") || "";
+
+function verrouiller(message = "") {
+  localStorage.removeItem("code-acces");
+  $("verrou").hidden = false;
+  $("verrou-info").textContent = message;
+  $("verrou-code").value = "";
+  setTimeout(() => $("verrou-code").focus(), 50);
+}
+
+$("form-verrou").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("verrou-code").value.trim();
+  if (!code) return;
+  try {
+    const r = await fetch("/api/code", { method: "POST", headers: { "x-code": code } });
+    if (!r.ok) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
+  } catch {
+    $("verrou-info").textContent = "Pas de réseau : il en faut une première fois pour vérifier le code.";
+    return;
+  }
+  localStorage.setItem("code-acces", code);
+  $("verrou").hidden = true;
+  miseAJour();
+});
+
+// Appel au serveur avec le code. Erreur sans "serveur" = pas de réseau.
+async function api(chemin, corps) {
+  const rep = await fetch(chemin, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-code": codeAcces() },
+    body: JSON.stringify(corps),
+  });
+  const data = await rep.json().catch(() => ({}));
+  if (rep.status === 401) verrouiller("Le code a changé, entre le nouveau.");
+  if (!rep.ok) {
+    const err = new Error(data.erreur || "Erreur " + rep.status);
+    err.serveur = true;
+    err.statut = rep.status;
+    throw err;
+  }
+  return data;
+}
+
 // ---------- Navigation ----------
 function afficher(idEcran) {
   document.querySelectorAll(".ecran").forEach((e) => e.classList.toggle("actif", e.id === idEcran));
@@ -135,15 +180,23 @@ async function transcrire(blob) {
   $("btn-micro").disabled = true;
   try {
     const audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(blob); });
-    const rep = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio, type: blob.type }) });
-    const data = await rep.json();
-    if (!rep.ok) throw new Error(data.erreur || "Erreur " + rep.status);
+    let data;
+    try {
+      if (!navigator.onLine) throw new Error("hors réseau");
+      data = await api("/api/transcribe", { audio, type: blob.type });
+    } catch (err) {
+      if (err.serveur) throw err;
+      // Pas de réseau : l'enregistrement est gardé et sera transcrit plus tard
+      if (!garderAudio({ audio, type: blob.type })) throw new Error("mémoire pleine");
+      $("micro-info").textContent = "Pas de réseau : ton enregistrement est gardé. Appuie sur « Remplir la fiche », il sera traité dès que le réseau revient.";
+      return;
+    }
     const avant = $("texte").value.trim();
     $("texte").value = (avant ? avant + " " : "") + data.texte;
     localStorage.setItem("brouillon", $("texte").value);
     $("micro-info").textContent = "";
   } catch (err) {
-    $("micro-info").textContent = (navigator.onLine ? "Échec de la transcription : " + err.message : "Pas de réseau.") + " Tu peux dicter avec le micro du clavier.";
+    $("micro-info").textContent = "Échec de la transcription : " + err.message + ". Tu peux dicter avec le micro du clavier.";
   } finally {
     $("btn-micro").disabled = false;
     etatMicro(false, "Appuie pour dicter");
@@ -200,19 +253,23 @@ let ficheEnCours = null;
 
 $("btn-analyser").addEventListener("click", async () => {
   if (ecoute) { stopperEcoute(); return toast("Attends la fin de la transcription"); }
-  const texte = $("texte").value.trim();
-  if (!texte && !photoData) { toast("Dicte ou tape ton débrief d'abord"); return; }
+  let texte = $("texte").value.trim();
+  const audios = audiosGardes();
+  if (!texte && !photoData && !audios.length) { toast("Dicte ou tape ton débrief d'abord"); return; }
 
   $("btn-analyser").disabled = true;
   $("etat-analyse").textContent = "L'IA remplit la fiche...";
   try {
-    const rep = await fetch("/api/extract", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom") }),
-    });
-    const data = await rep.json();
-    if (!rep.ok) throw new Error(data.erreur || "Erreur " + rep.status);
+    if (!navigator.onLine) throw new Error("hors réseau");
+    // Enregistrements gardés hors réseau : on les transcrit maintenant
+    for (const a of audios) {
+      const d = await api("/api/transcribe", a);
+      texte = (texte ? texte + " " : "") + d.texte;
+      $("texte").value = texte;
+      localStorage.setItem("brouillon", texte);
+      audiosGardes(audiosGardes().slice(1));
+    }
+    const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom") });
     $("badge-demo").hidden = !data.demo;
     ficheEnCours = { ...data.fiche, debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
     idEdition = null;
@@ -221,13 +278,109 @@ $("btn-analyser").addEventListener("click", async () => {
     $("etat-analyse").textContent = "";
     afficher("ecran-fiche");
   } catch (err) {
-    $("etat-analyse").textContent = navigator.onLine
-      ? "Échec : " + err.message
-      : "Pas de réseau. Ton texte est gardé, réessaie dès que tu as du réseau.";
+    if (err.serveur) {
+      $("etat-analyse").textContent = "Échec : " + err.message;
+    } else {
+      // Pas de réseau : le débrief part en file d'attente
+      $("etat-analyse").textContent = "";
+      const ok = mettreEnAttente({ id: nouvelId(), cree_le: new Date().toISOString(), aujourdhui: aujourdhui(), texte, photo: photoData, audios: audiosGardes() });
+      if (ok) {
+        audiosGardes([]);
+        viderDebrief();
+        toast("Pas de réseau : débrief gardé");
+      } else {
+        $("etat-analyse").textContent = "Mémoire du téléphone pleine : retire la photo ou réessaie avec du réseau.";
+      }
+    }
   } finally {
     $("btn-analyser").disabled = false;
   }
 });
+
+const nouvelId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+
+function viderDebrief() {
+  $("texte").value = "";
+  localStorage.removeItem("brouillon");
+  $("btn-suppr-photo").click();
+  $("micro-info").textContent = "";
+}
+
+// ---------- Mode hors réseau ----------
+// Les débriefs faits sans réseau sont gardés sur le téléphone, puis transcrits
+// et analysés automatiquement dès que le réseau revient.
+function audiosGardes(nouveaux) {
+  if (nouveaux === undefined) return JSON.parse(localStorage.getItem("audios-attente") || "[]");
+  localStorage.setItem("audios-attente", JSON.stringify(nouveaux));
+}
+function garderAudio(a) {
+  try { audiosGardes([...audiosGardes(), a]); return true; } catch { return false; }
+}
+const fileAttente = {
+  lire: () => JSON.parse(localStorage.getItem("file-attente") || "[]"),
+  ecrire: (f) => localStorage.setItem("file-attente", JSON.stringify(f)),
+  maj: (id, champs) => fileAttente.ecrire(fileAttente.lire().map((x) => (x.id === id ? { ...x, ...champs } : x))),
+};
+function mettreEnAttente(item) {
+  try { fileAttente.ecrire([...fileAttente.lire(), item]); majFile(); return true; } catch { return false; }
+}
+
+function majFile() {
+  const items = fileAttente.lire();
+  const erreurs = items.filter((x) => x.erreur);
+  $("file-attente").hidden = !items.length;
+  $("file-attente").innerHTML = items.length
+    ? `<strong>${items.length} débrief${items.length > 1 ? "s" : ""} en attente.</strong> ${navigator.onLine ? "Traitement dès que possible." : "Les fiches seront remplies dès que le réseau revient."}`
+      + (erreurs.length ? `<br>Dernière erreur : ${echapper(erreurs[erreurs.length - 1].erreur)}` : "")
+      + (navigator.onLine ? `<br><button class="btn secondaire petit-btn" data-relancer-file="1">Réessayer maintenant</button>` : "")
+    : "";
+}
+
+let traitementEnCours = false;
+async function traiterFile() {
+  if (traitementEnCours || !navigator.onLine || !codeAcces() || !fileAttente.lire().length) return;
+  traitementEnCours = true;
+  let faites = 0;
+  try {
+    for (const item of fileAttente.lire()) {
+      try {
+        let texte = item.texte || "";
+        for (const a of item.audios || []) {
+          const d = await api("/api/transcribe", a);
+          texte = (texte ? texte + " " : "") + d.texte;
+        }
+        if (item.audios?.length) fileAttente.maj(item.id, { texte, audios: [] });
+        const data = await api("/api/extract", { texte, photo: item.photo, aujourdhui: item.aujourdhui, prenom: stock.reglage("prenom") });
+        const fiche = {
+          ...data.fiche, debrief: texte,
+          photo: item.photo ? await reduireImageDepuisData(item.photo, 320) : null,
+          id: item.id, cree_le: item.cree_le, relance_faite: false, a_verifier: true, a_envoyer: true,
+        };
+        stock.sauver([fiche, ...stock.fiches()].sort((a, b) => b.cree_le.localeCompare(a.cree_le)));
+        fileAttente.ecrire(fileAttente.lire().filter((x) => x.id !== item.id));
+        faites++;
+      } catch (err) {
+        if (!err.serveur || err.statut === 401) break; // plus de réseau ou code à ressaisir
+        fileAttente.maj(item.id, { erreur: err.message });
+      }
+    }
+  } finally {
+    traitementEnCours = false;
+    majFile();
+  }
+  if (faites) {
+    toast(faites > 1 ? `${faites} fiches remplies, à vérifier` : "1 fiche remplie, à vérifier");
+    majPastille();
+    rafraichirEcran();
+    synchroniser();
+  }
+}
+
+function rafraichirEcran() {
+  const id = document.querySelector(".ecran.actif")?.id;
+  if (id === "ecran-relances") rendreRelances();
+  if (id === "ecran-historique") rendreFiches();
+}
 
 // Miniature pour l'historique (évite de remplir la mémoire du téléphone)
 function reduireImageDepuisData(dataUrl, max) {
@@ -317,7 +470,7 @@ $("btn-valider").addEventListener("click", async () => {
   if (idEdition) {
     const fiches = stock.fiches().map((f) => {
       if (f.id !== idEdition) return f;
-      const maj = { ...f, ...donnees, modifie_le: new Date().toISOString() };
+      const maj = { ...f, ...donnees, modifie_le: new Date().toISOString(), a_verifier: false, a_envoyer: true };
       // Nouvelle date de relance : la relance redevient à faire
       if (donnees.date_relance !== f.date_relance) maj.relance_faite = false;
       return maj;
@@ -328,49 +481,98 @@ $("btn-valider").addEventListener("click", async () => {
     modeFiche(false);
     toast("Modifications enregistrées");
     majPastille();
+    synchroniser();
     return afficher(retour);
   }
   const fiche = {
     ...ficheEnCours,
     ...donnees,
-    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    id: nouvelId(),
     cree_le: new Date().toISOString(),
     relance_faite: false,
+    a_envoyer: true,
   };
   const fiches = stock.fiches();
   fiches.unshift(fiche);
   stock.sauver(fiches);
 
-  // Remise à zéro du débrief
-  $("texte").value = "";
-  localStorage.removeItem("brouillon");
-  $("btn-suppr-photo").click();
-
-  const envoye = await envoyerSheets(fiche);
-  toast(envoye ? "Fiche enregistrée et envoyée au Sheet" : "Fiche enregistrée");
+  viderDebrief();
+  const envoye = await synchroniser();
+  toast(envoye ? "Fiche enregistrée et sauvegardée dans le Sheet" : "Fiche enregistrée");
   majPastille();
   afficher("ecran-relances");
 });
 
-// ---------- Export Google Sheets (via un petit script Google, voir le guide) ----------
+// ---------- Sauvegarde Google Sheets (via un petit script Google, voir le guide) ----------
+// Chaque fiche créée ou modifiée est marquée a_envoyer, puis envoyée au Sheet.
+// À l'ouverture, l'appli récupère l'historique du Sheet et le fusionne avec le téléphone.
 const COLONNES = ["cree_le", "resultat", "etablissement", "activite", "adresse", "taille", "meilleur_moment", "decideur", "role", "est_decideur", "autre_decideur", "telephone", "email", "canal_prefere", "fournisseur_actuel", "fin_contrat", "satisfaction", "besoin", "gain_attendu", "urgence", "budget", "delai_decision", "offre", "objection", "reponse_objection", "signaux_achat", "interet", "prochaine_etape", "date_relance", "brouillon_relance", "resume", "debrief"];
 
-async function envoyerSheets(fiche) {
+// Copie envoyée au Sheet : sans la photo (trop lourde pour une cellule) ni les marqueurs internes
+function pourSheet(f) {
+  const { photo, a_envoyer, exporte, ...reste } = f;
+  return reste;
+}
+
+function posterSheets(corps) {
+  // text/plain + no-cors : évite le blocage du navigateur avec Google Apps Script
+  return fetch(stock.reglage("sheets"), {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...corps, code: codeAcces() }),
+  });
+}
+
+const dateMaj = (f) => f.modifie_le || f.relance_faite_le || f.cree_le || "";
+
+function fusionner(distantes) {
+  const parId = new Map(stock.fiches().map((f) => [f.id, f]));
+  const supprimees = new Set(JSON.parse(localStorage.getItem("suppressions") || "[]"));
+  let nouvelles = 0;
+  for (const d of distantes) {
+    if (supprimees.has(d.id)) continue;
+    const l = parId.get(d.id);
+    if (!l) { parId.set(d.id, { ...d, exporte: true }); nouvelles++; }
+    else if (!l.a_envoyer && dateMaj(d) > dateMaj(l)) parId.set(d.id, { ...d, photo: l.photo, exporte: true });
+  }
+  stock.sauver([...parId.values()].sort((a, b) => (b.cree_le || "").localeCompare(a.cree_le || "")));
+  return nouvelles;
+}
+
+let synchroEnCours = null;
+function synchroniser() {
+  if (!synchroEnCours) synchroEnCours = synchro().finally(() => { synchroEnCours = null; });
+  return synchroEnCours;
+}
+async function synchro() {
+  synchro.erreur = "";
   const url = stock.reglage("sheets");
-  if (!url) return false;
+  if (!url || !navigator.onLine || !codeAcces()) return false;
   try {
-    // text/plain + no-cors : évite le blocage du navigateur avec Google Apps Script
-    await fetch(url, {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(Object.fromEntries(COLONNES.map((c) => [c, fiche[c] ?? ""]))),
-    });
-    fiche.exporte = true;
-    const fiches = stock.fiches().map((f) => (f.id === fiche.id ? { ...f, exporte: true } : f));
-    stock.sauver(fiches);
-    return true;
-  } catch {
+    // 1. Suppressions faites sur le téléphone
+    const suppressions = JSON.parse(localStorage.getItem("suppressions") || "[]");
+    for (const id of suppressions) await posterSheets({ action: "supprimer", id });
+    if (suppressions.length) localStorage.setItem("suppressions", "[]");
+    // 2. Fiches nouvelles ou modifiées
+    const aEnvoyer = stock.fiches().filter((f) => f.a_envoyer);
+    if (aEnvoyer.length) {
+      await posterSheets({ action: "enregistrer", fiches: aEnvoyer.map(pourSheet) });
+      const ids = new Map(aEnvoyer.map((f) => [f.id, dateMaj(f)]));
+      // Ne lève le marqueur que si la fiche n'a pas été re-modifiée pendant l'envoi
+      stock.sauver(stock.fiches().map((f) => (ids.get(f.id) === dateMaj(f) ? { ...f, a_envoyer: false, exporte: true } : f)));
+    }
+    // 3. Historique du Sheet (autre téléphone, réinstallation...)
+    const r = await fetch(url + (url.includes("?") ? "&" : "?") + "code=" + encodeURIComponent(codeAcces()));
+    const data = await r.json();
+    if (data.erreur) throw new Error(data.erreur === "code" ? "le code du script n'est pas le même que celui de l'appli" : data.erreur);
+    const nouvelles = fusionner(data.fiches || []);
+    if (nouvelles) { toast(`${nouvelles} fiche${nouvelles > 1 ? "s" : ""} récupérée${nouvelles > 1 ? "s" : ""} du Sheet`); majPastille(); rafraichirEcran(); }
+    localStorage.setItem("derniere-synchro", new Date().toISOString());
+    return { total: (data.fiches || []).length };
+  } catch (err) {
+    console.warn("Synchro Sheet", err);
+    synchro.erreur = err.message;
     return false;
   }
 }
@@ -448,15 +650,21 @@ document.addEventListener("click", async (e) => {
   } else if (t.dataset.agenda) {
     telechargerIcs(trouver(t.dataset.agenda));
   } else if (t.dataset.fait) {
-    stock.sauver(stock.fiches().map((f) => (f.id === t.dataset.fait ? { ...f, relance_faite: true } : f)));
+    stock.sauver(stock.fiches().map((f) => (f.id === t.dataset.fait ? { ...f, relance_faite: true, relance_faite_le: new Date().toISOString(), a_envoyer: true } : f)));
     rendreRelances();
     majPastille();
+    synchroniser();
   } else if (t.dataset.supprimer) {
-    if (confirm("Supprimer cette fiche du téléphone ?")) {
+    if (confirm("Supprimer cette fiche ? Elle sera aussi retirée du Google Sheet.")) {
       stock.sauver(stock.fiches().filter((f) => f.id !== t.dataset.supprimer));
+      if (stock.reglage("sheets")) localStorage.setItem("suppressions", JSON.stringify([...JSON.parse(localStorage.getItem("suppressions") || "[]"), t.dataset.supprimer]));
       rendreFiches();
       majPastille();
+      synchroniser();
     }
+  } else if (t.dataset.relancerFile) {
+    fileAttente.ecrire(fileAttente.lire().map(({ erreur, ...x }) => x));
+    traiterFile();
   }
 });
 
@@ -467,13 +675,77 @@ function rendreFiches() {
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-        <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte ? " · envoyée au Sheet" : ""}</div>
+        ${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
+        <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}
         <div class="actions" style="margin-top:6px"><button data-supprimer="${f.id}">Supprimer</button></div>
       </div>`).join("")
     : `<p class="vide">Aucune fiche pour l'instant.</p>`;
+  rendreStats();
 }
+
+// ---------- Stats de la semaine (lundi à dimanche) ----------
+const MINUTES_GAGNEES = 4; // estimation : ~5 min de saisie à la main contre ~1 min de débrief
+
+function debutSemaine(decalage = 0) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * decalage);
+  return d;
+}
+function statsSemaine(debut) {
+  const fin = new Date(debut);
+  fin.setDate(fin.getDate() + 7);
+  const dans = (iso) => iso && new Date(iso) >= debut && new Date(iso) < fin;
+  const fiches = stock.fiches();
+  const deb = fiches.filter((f) => dans(f.cree_le));
+  return {
+    debriefs: deb.length,
+    rdv: deb.filter((f) => f.resultat === "RDV obtenu").length,
+    chauds: deb.filter((f) => f.interet === "chaud").length,
+    relances: fiches.filter((f) => dans(f.relance_faite_le)).length,
+  };
+}
+function rendreStats() {
+  const cette = statsSemaine(debutSemaine(0));
+  const passee = statsSemaine(debutSemaine(-1));
+  const retard = relancesOuvertes().filter((f) => f.date_relance < aujourdhui()).length;
+  const ecart = (a, b) => {
+    const d = a - b;
+    return `<div class="ecart ${d > 0 ? "plus" : d < 0 ? "moins" : ""}">${d > 0 ? "+" : ""}${d} vs sem. dernière (${b})</div>`;
+  };
+  const taux = cette.debriefs ? Math.round((cette.rdv / cette.debriefs) * 100) : 0;
+  const minutes = cette.debriefs * MINUTES_GAGNEES;
+  const tuile = (valeur, libelle, suite = "", classe = "") => `<div class="tuile ${classe}"><div class="valeur">${valeur}</div><div class="libelle">${libelle}</div>${suite}</div>`;
+  $("stats").innerHTML = `<div class="semaine-titre"><h2>Cette semaine</h2><span class="petit">depuis lundi ${debutSemaine(0).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span></div>
+    <div class="stats">
+      ${tuile(cette.debriefs, "Débriefs", ecart(cette.debriefs, passee.debriefs))}
+      ${tuile(cette.rdv, `RDV obtenus${cette.debriefs ? ` · ${taux} %` : ""}`, ecart(cette.rdv, passee.rdv))}
+      ${tuile(cette.chauds, "Prospects chauds", ecart(cette.chauds, passee.chauds))}
+      ${tuile(cette.relances, "Relances faites", ecart(cette.relances, passee.relances))}
+      ${tuile(retard, "Relances en retard", `<div class="ecart">à faire maintenant</div>`, retard ? "alerte" : "")}
+      ${tuile(minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}` : `${minutes} min`, "Temps de saisie gagné", `<div class="ecart">estimation, ${MINUTES_GAGNEES} min par fiche</div>`)}
+    </div>`;
+}
+
+$("btn-vider").addEventListener("click", async () => {
+  const avecSheet = !!stock.reglage("sheets");
+  if (avecSheet && !navigator.onLine) return toast("Connecte-toi au réseau pour vider aussi le Sheet");
+  if (!confirm(avecSheet
+    ? "Vider tout l'historique ? Les fiches seront effacées de ce téléphone ET du Google Sheet. Impossible d'annuler."
+    : "Vider tout l'historique de ce téléphone ? Impossible d'annuler.")) return;
+  try {
+    if (avecSheet) await posterSheets({ action: "vider" });
+  } catch {
+    return toast("Échec : le Sheet n'a pas répondu, rien n'a été effacé");
+  }
+  stock.sauver([]);
+  localStorage.setItem("suppressions", "[]");
+  rendreFiches();
+  majPastille();
+  toast("Historique vidé");
+});
 
 $("btn-csv").addEventListener("click", () => {
   const cellule = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -488,14 +760,42 @@ $("btn-csv").addEventListener("click", () => {
 $("reglage-prenom").value = stock.reglage("prenom");
 $("reglage-sheets").value = stock.reglage("sheets");
 $("reglage-prenom").addEventListener("change", (e) => stock.regler("prenom", e.target.value.trim()));
-$("reglage-sheets").addEventListener("change", (e) => stock.regler("sheets", e.target.value.trim()));
+function changerSheet(url) {
+  if (url === stock.reglage("sheets")) return;
+  stock.regler("sheets", url);
+  // Nouveau Sheet : on y envoie tout l'historique du téléphone
+  if (url) stock.sauver(stock.fiches().map((f) => ({ ...f, a_envoyer: true })));
+}
+$("reglage-sheets").addEventListener("change", (e) => changerSheet(e.target.value.trim()));
 $("btn-test-sheets").addEventListener("click", async () => {
-  stock.regler("sheets", $("reglage-sheets").value.trim());
+  changerSheet($("reglage-sheets").value.trim());
   if (!stock.reglage("sheets")) { $("etat-reglages").textContent = "Colle d'abord l'adresse du script."; return; }
-  await envoyerSheets({ id: "test", cree_le: new Date().toISOString(), etablissement: "TEST Débrief Terrain", resume: "Ligne de test, tu peux la supprimer" });
-  $("etat-reglages").textContent = "Envoyé. Vérifie qu'une ligne TEST est apparue dans ton Sheet.";
+  $("etat-reglages").textContent = "Synchronisation...";
+  const res = await synchroniser();
+  $("etat-reglages").textContent = res
+    ? `C'est branché : ${res.total} fiche${res.total > 1 ? "s" : ""} dans le Sheet (onglet « Fiches »).`
+    : `Échec${synchro.erreur ? " : " + synchro.erreur : ""}. Vérifie l'adresse (elle finit par /exec) et que le script est déployé en accès « Tout le monde ».`;
 });
+$("btn-verrouiller").addEventListener("click", () => verrouiller());
 
 // ---------- Démarrage ----------
+// Fiches créées avant la sauvegarde automatique : on les enverra une fois
+if (!localStorage.getItem("migration-synchro") ) {
+  if (stock.reglage("sheets")) stock.sauver(stock.fiches().map((f) => ({ ...f, a_envoyer: true })));
+  localStorage.setItem("migration-synchro", "1");
+}
+
+async function miseAJour() {
+  majFile();
+  await traiterFile();
+  await synchroniser();
+}
+window.addEventListener("online", miseAJour);
+window.addEventListener("offline", majFile);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") miseAJour(); });
+
 majPastille();
+majFile();
+if (codeAcces()) miseAJour();
+else verrouiller();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

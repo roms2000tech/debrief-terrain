@@ -127,3 +127,27 @@ nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd2
 .crayon { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--bord); color: var(--doux-2); cursor: pointer; padding: 0; }
 .crayon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .crayon:active { background: var(--or-doux); color: var(--or); border-color: var(--or-bord); }
+
+/* Code d'accès */
+.verrou { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: radial-gradient(60% 40% at 50% 0%, var(--violet), transparent 70%), var(--nuit); }
+.verrou-boite { width: 100%; max-width: 340px; text-align: center; }
+.verrou-boite .marque { justify-content: center; margin-bottom: 18px; }
+.verrou-boite input { text-align: center; font-size: 28px; letter-spacing: .4em; }
+
+/* Débriefs en attente de réseau */
+.bandeau { font-size: 14px; color: var(--doux-2); background: rgba(111,168,255,.1); border: 1px solid rgba(111,168,255,.35); border-radius: 16px; padding: 12px 14px; margin: 14px 0 0; line-height: 1.5; }
+.bandeau strong { color: #fff; }
+.bandeau button { margin-top: 8px; }
+.tag-verifier { color: var(--bleu); border-color: rgba(111,168,255,.45); }
+
+/* Stats de la semaine */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tuile { background: var(--surface); border: 1px solid rgba(255,255,255,.08); border-radius: 18px; padding: 14px; }
+.tuile .valeur { font-family: var(--titre); font-weight: 800; font-size: 28px; color: #fff; line-height: 1.1; }
+.tuile .libelle { font-size: 13px; color: var(--doux); margin-top: 2px; }
+.tuile .ecart { font-size: 12px; margin-top: 6px; color: var(--doux); }
+.tuile .ecart.plus { color: var(--vert); }
+.tuile .ecart.moins { color: var(--rouge); }
+.tuile.alerte .valeur { color: var(--rouge); }
+.semaine-titre { display: flex; justify-content: space-between; align-items: baseline; }
+.danger { color: var(--rouge); margin-top: 8px; }

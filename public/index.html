@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Débrief Terrain</title>
+  <meta name="theme-color" content="#1f4e79">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Débrief Terrain</h1>
+    <span id="badge-demo" class="badge" hidden>démo</span>
+  </header>
+
+  <main>
+    <!-- 1. Nouveau débrief -->
+    <section id="ecran-debrief" class="ecran actif">
+      <p class="aide">Sors de chez le prospect, appuie sur le micro et raconte la visite en 30 secondes : qui, besoin, objection, offre, suite.</p>
+      <button id="btn-micro" class="micro" aria-label="Dicter le débrief">
+        <span class="rond"></span><span id="micro-label">Appuie pour dicter</span>
+      </button>
+      <p id="micro-info" class="petit"></p>
+      <textarea id="texte" rows="7" placeholder="Le texte dicté apparaît ici. Tu peux aussi taper ou utiliser la dictée du clavier."></textarea>
+
+      <div class="ligne">
+        <label class="btn secondaire">
+          Photo (carte, devanture)
+          <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+        <button id="btn-suppr-photo" class="btn lien" hidden>Retirer la photo</button>
+      </div>
+      <img id="apercu-photo" alt="" hidden>
+
+      <button id="btn-analyser" class="btn principal">Remplir la fiche</button>
+      <p id="etat-analyse" class="petit"></p>
+    </section>
+
+    <!-- 2. Fiche à valider -->
+    <section id="ecran-fiche" class="ecran">
+      <p class="aide">Vérifie, corrige si besoin, puis valide.</p>
+      <form id="form-fiche"></form>
+      <button id="btn-valider" class="btn principal">Valider la fiche</button>
+      <button id="btn-annuler" class="btn lien">Annuler</button>
+    </section>
+
+    <!-- 3. Relances -->
+    <section id="ecran-relances" class="ecran">
+      <h2>Relances du jour</h2>
+      <div id="liste-relances"></div>
+      <h2>À venir</h2>
+      <div id="liste-avenir"></div>
+    </section>
+
+    <!-- 4. Historique -->
+    <section id="ecran-historique" class="ecran">
+      <div class="ligne">
+        <h2>Fiches</h2>
+        <button id="btn-csv" class="btn secondaire petit-btn">Exporter CSV</button>
+      </div>
+      <div id="liste-fiches"></div>
+    </section>
+
+    <!-- 5. Réglages -->
+    <section id="ecran-reglages" class="ecran">
+      <h2>Réglages</h2>
+      <label>Ton prénom (signature des messages)
+        <input id="reglage-prenom" type="text" autocomplete="given-name">
+      </label>
+      <label>Adresse du Google Sheet (Apps Script)
+        <input id="reglage-sheets" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+      </label>
+      <p class="petit">Laisse vide pour garder les fiches seulement sur ce téléphone. Voir le guide pour créer l'adresse.</p>
+      <button id="btn-test-sheets" class="btn secondaire">Envoyer une ligne de test</button>
+      <p id="etat-reglages" class="petit"></p>
+      <hr>
+      <p class="petit">Les fiches sont stockées sur ce téléphone. Aucun enregistrement du rendez-vous : seul ton débrief après la visite est envoyé à l'IA.</p>
+    </section>
+  </main>
+
+  <nav>
+    <button data-ecran="ecran-debrief" class="actif">Débrief</button>
+    <button data-ecran="ecran-relances">Relances <span id="nb-relances" class="pastille" hidden></span></button>
+    <button data-ecran="ecran-historique">Fiches</button>
+    <button data-ecran="ecran-reglages">Réglages</button>
+  </nav>
+
+  <script src="/app.js"></script>
+</body>
+</html>

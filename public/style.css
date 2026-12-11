@@ -120,3 +120,10 @@ nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd2
 .bloc .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: var(--nuit); background: var(--or); }
 .bloc .contenu { padding: 0 16px 4px; }
 .tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--or); border: 1px solid var(--or-bord); border-radius: 200px; padding: 1px 8px; margin-right: 4px; }
+
+/* Modifier une fiche : crayon discret + carte cliquable */
+.carte[data-ouvrir] { position: relative; cursor: pointer; }
+.carte h3 { padding-right: 40px; }
+.crayon { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--bord); color: var(--doux-2); cursor: pointer; padding: 0; }
+.crayon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.crayon:active { background: var(--or-doux); color: var(--or); border-color: var(--or-bord); }

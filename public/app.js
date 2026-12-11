@@ -215,6 +215,8 @@ $("btn-analyser").addEventListener("click", async () => {
     if (!rep.ok) throw new Error(data.erreur || "Erreur " + rep.status);
     $("badge-demo").hidden = !data.demo;
     ficheEnCours = { ...data.fiche, debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
+    idEdition = null;
+    modeFiche(false);
     rendreFormulaire(ficheEnCours);
     $("etat-analyse").textContent = "";
     afficher("ecran-fiche");
@@ -273,20 +275,61 @@ function rendreChamp([cle, libelle, type], f) {
   return `<label>${libelle}${champ}</label>`;
 }
 
-function rendreFormulaire(f) {
+function rendreFormulaire(f, toutOuvert = false) {
   const manque = infosManquantes(f);
   $("infos-manquantes").hidden = !manque.length;
   $("infos-manquantes").innerHTML = manque.length ? `<strong>À demander la prochaine fois :</strong> ${manque.join(", ")}` : "";
-  $("form-fiche").innerHTML = BLOCS.map((b, i) => `<details class="bloc" ${b.ouvert ? "open" : ""}>
+  $("form-fiche").innerHTML = BLOCS.map((b, i) => `<details class="bloc" ${b.ouvert || toutOuvert ? "open" : ""}>
       <summary><span class="num">${i + 1}</span>${b.titre}</summary>
       <div class="contenu">${b.champs.map((c) => rendreChamp(c, f)).join("")}</div>
     </details>`).join("");
 }
 
-$("btn-annuler").addEventListener("click", () => afficher("ecran-debrief"));
+// Modification d'une fiche déjà enregistrée
+let idEdition = null;
+let ecranRetour = "ecran-debrief";
+
+function modeFiche(edition) {
+  $("titre-fiche").textContent = edition ? "Modifier la fiche" : "Ta fiche est prête";
+  $("btn-valider").textContent = edition ? "Enregistrer les modifications" : "Valider la fiche";
+}
+
+function ouvrirFiche(id) {
+  const f = stock.fiches().find((x) => x.id === id);
+  if (!f) return;
+  ecranRetour = document.querySelector(".ecran.actif")?.id || "ecran-historique";
+  idEdition = id;
+  ficheEnCours = f;
+  modeFiche(true);
+  rendreFormulaire(f, true);
+  afficher("ecran-fiche");
+}
+
+$("btn-annuler").addEventListener("click", () => {
+  const retour = idEdition ? ecranRetour : "ecran-debrief";
+  idEdition = null;
+  modeFiche(false);
+  afficher(retour);
+});
 
 $("btn-valider").addEventListener("click", async () => {
   const donnees = Object.fromEntries(new FormData($("form-fiche")).entries());
+  if (idEdition) {
+    const fiches = stock.fiches().map((f) => {
+      if (f.id !== idEdition) return f;
+      const maj = { ...f, ...donnees, modifie_le: new Date().toISOString() };
+      // Nouvelle date de relance : la relance redevient à faire
+      if (donnees.date_relance !== f.date_relance) maj.relance_faite = false;
+      return maj;
+    });
+    stock.sauver(fiches);
+    const retour = ecranRetour;
+    idEdition = null;
+    modeFiche(false);
+    toast("Modifications enregistrées");
+    majPastille();
+    return afficher(retour);
+  }
   const fiche = {
     ...ficheEnCours,
     ...donnees,
@@ -342,7 +385,8 @@ function carteRelance(f, enRetard) {
   if (f.email) actions.push(`<a href="mailto:${encodeURIComponent(f.email)}?subject=${encodeURIComponent("Suite à notre rencontre")}&body=${encodeURIComponent(msg)}">Email</a>`);
   actions.push(`<button data-agenda="${f.id}">Ajouter à l'agenda</button>`);
   actions.push(`<button data-fait="${f.id}">Fait</button>`);
-  return `<div class="carte ${enRetard ? "retard" : ""}">
+  return `<div class="carte ${enRetard ? "retard" : ""}" data-ouvrir="${f.id}">
+    <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     <h3>${echapper(f.etablissement || "Sans nom")}</h3>
     <div class="meta">${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span> ` : ""}${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
     <div class="meta">${echapper(f.prochaine_etape)}</div>
@@ -392,7 +436,11 @@ function telechargerIcs(f) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target;
+  const t = e.target.closest("button, a, [data-ouvrir]");
+  if (!t) return;
+  // Crayon, ou clic sur la carte en dehors des boutons : ouvrir la fiche en modification
+  const idCarte = t.dataset.modifier || (t.dataset.ouvrir && !e.target.closest(".actions") ? t.dataset.ouvrir : null);
+  if (idCarte) return ouvrirFiche(idCarte);
   const trouver = (id) => stock.fiches().find((f) => f.id === id);
   if (t.dataset.copier) {
     await navigator.clipboard.writeText(trouver(t.dataset.copier).brouillon_relance);
@@ -416,7 +464,8 @@ document.addEventListener("click", async (e) => {
 function rendreFiches() {
   const fiches = stock.fiches();
   $("liste-fiches").innerHTML = fiches.length
-    ? fiches.map((f) => `<div class="carte">
+    ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
+        <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte ? " · envoyée au Sheet" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>

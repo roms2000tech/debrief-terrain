@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       console.error(service.modele, r.status, data);
-      const msg = r.status === 401 ? "Clé de transcription invalide" : r.status === 429 ? "Trop de demandes, réessaie dans une minute" : "Erreur de transcription (" + r.status + ")";
+      const msg = r.status === 401 ? "Clé de transcription invalide" : r.status === 402 ? "Crédit ou paiement manquant chez le service de transcription" : r.status === 429 ? "Trop de demandes, réessaie dans une minute" : "Erreur de transcription (" + r.status + ")";
       return res.status(502).json({ erreur: msg });
     }
     return res.status(200).json({ texte: (data.text || "").trim() });

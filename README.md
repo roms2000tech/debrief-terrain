@@ -38,6 +38,12 @@ Ouvre http://localhost:3000. Sans clé, l'appli tourne en **mode démo** (fiche 
 
 Conseil : fixe une limite de dépense mensuelle (ex. 10 €) dans la console Anthropic.
 
+## Dictée vocale
+- Android (Chrome) : reconnaissance vocale du navigateur, gratuite, texte en direct.
+- iPhone : l'appli enregistre la voix et l'envoie à `api/transcribe.js`, qui la fait transcrire.
+  Service choisi selon la clé présente dans Vercel : `GROQ_API_KEY` (Whisper, ~0,07 centime/minute) ou `MISTRAL_API_KEY` (Voxtral, ~0,35 centime/minute).
+  Sans clé, le bouton ouvre la zone de texte pour utiliser le micro du clavier.
+
 ## Brancher Google Sheets
 1. Crée un Google Sheet vide.
 2. Extensions > Apps Script. Remplace le code par celui de `apps-script/Code.gs`. Enregistre.

@@ -26,14 +26,14 @@
     <!-- 1. Nouveau débrief -->
     <section id="ecran-debrief" class="ecran actif">
       <div class="hero">
-        <span class="pilule"><span class="point"></span>Juste après ta visite</span>
         <h1 class="titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
         <p class="aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
       </div>
       <button id="btn-micro" class="micro" aria-label="Dicter le débrief">
         <span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span><span id="micro-label">Appuie pour dicter</span>
       </button>
-      <p id="micro-info" class="petit"></p>
+      <p id="micro-info" class="petit centre"></p>
+      <p class="pense"><span class="or">Pense à dire :</span> résultat · qui décide · besoin · fournisseur actuel · budget · délai · objections · suite</p>
       <textarea id="texte" rows="4" placeholder="Le texte dicté apparaît ici. Tu peux aussi taper ou utiliser la dictée du clavier."></textarea>
 
       <div class="ligne">
@@ -54,6 +54,7 @@
     <section id="ecran-fiche" class="ecran">
       <h2 class="titre-ecran">Ta fiche est prête</h2>
       <p class="aide">Vérifie, corrige si besoin, puis valide.</p>
+      <div id="infos-manquantes" class="manquantes" hidden></div>
       <form id="form-fiche"></form>
       <button id="btn-valider" class="btn principal">Valider la fiche</button>
       <button id="btn-annuler" class="btn lien">Annuler</button>

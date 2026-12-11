@@ -7,20 +7,43 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 
 // La fiche que l'IA doit remplir. Chaîne vide quand l'info n'a pas été dite.
 export const Fiche = z.object({
+  // 1. Résultat
+  resultat: z.enum(["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"]),
+  // 2. Établissement
   etablissement: z.string().describe("Nom du commerce ou de l'entreprise"),
-  decideur: z.string().describe("Nom de la personne rencontrée ou du décideur"),
-  role: z.string().describe("Fonction du décideur (gérant, responsable...)"),
+  activite: z.string().describe("Secteur ou type d'activité"),
+  adresse: z.string(),
+  taille: z.string().describe("Nombre de salariés, de points de vente, ou autre indice de taille"),
+  meilleur_moment: z.string().describe("Meilleur jour ou horaire pour repasser ou appeler"),
+  // 3. Contact
+  decideur: z.string().describe("Nom de la personne rencontrée"),
+  role: z.string().describe("Fonction de la personne rencontrée"),
+  est_decideur: z.enum(["oui", "non", "inconnu"]).describe("La personne rencontrée décide-t-elle de l'achat ?"),
+  autre_decideur: z.string().describe("Qui décide ou co-décide, si ce n'est pas la personne rencontrée"),
   telephone: z.string(),
   email: z.string(),
-  adresse: z.string(),
-  besoin: z.string().describe("Besoin ou douleur exprimée par le prospect"),
-  objection: z.string().describe("Objection ou frein principal"),
+  canal_prefere: z.enum(["SMS", "Appel", "Email", "Visite", "inconnu"]),
+  // 4. Situation actuelle
+  fournisseur_actuel: z.string().describe("Solution ou fournisseur utilisé aujourd'hui"),
+  fin_contrat: z.string().describe("Échéance ou fin d'engagement avec le fournisseur actuel"),
+  satisfaction: z.string().describe("Ce que le prospect pense de sa solution actuelle"),
+  // 5. Besoin et qualification
+  besoin: z.string().describe("Problème ou douleur exprimée"),
+  gain_attendu: z.string().describe("Ce que le prospect y gagnerait : temps, argent, tranquillité..."),
+  urgence: z.enum(["haute", "moyenne", "faible", "inconnue"]),
+  budget: z.string().describe("Budget évoqué ou réaction au prix"),
+  delai_decision: z.string().describe("Quand le prospect compte décider"),
+  // 6. Échange
   offre: z.string().describe("Offre ou produit présenté"),
+  objection: z.string().describe("Objections ou freins"),
+  reponse_objection: z.string().describe("Ce que le commercial a répondu aux objections"),
+  signaux_achat: z.string().describe("Questions ou réactions qui montrent un intérêt réel"),
+  // 7. Suite
   interet: z.enum(["froid", "tiède", "chaud", "inconnu"]),
   prochaine_etape: z.string().describe("Ce qui a été convenu pour la suite"),
   date_relance: z.string().describe("Date de relance au format AAAA-MM-JJ, ou chaîne vide"),
+  brouillon_relance: z.string().describe("Message court de relance adapté au canal préféré, vouvoiement, prêt à envoyer"),
   resume: z.string().describe("Résumé de la visite en une ou deux phrases"),
-  brouillon_relance: z.string().describe("Message court de relance (SMS ou email), vouvoiement, prêt à envoyer"),
 });
 
 const SYSTEM = `Tu aides un commercial terrain français. Il vient de sortir d'une visite en porte-à-porte et dicte un débrief rapide, parfois mal transcrit par la reconnaissance vocale.
@@ -30,27 +53,27 @@ Règles :
 - Corrige les erreurs évidentes de transcription (noms de villes, nombres dictés en lettres, numéros de téléphone).
 - Numéro de téléphone au format français 06 12 34 56 78.
 - date_relance : convertis les expressions relatives ("jeudi prochain", "dans 15 jours", "début du mois") en date AAAA-MM-JJ à partir de la date du jour fournie. Si aucune relance n'est évoquée mais que l'intérêt est tiède ou chaud, propose J+7. Sinon laisse vide.
-- brouillon_relance : 2 à 4 phrases, vouvoiement, rappelle le contexte de la visite et la prochaine étape. Signe avec le prénom du commercial s'il est fourni. Laisse vide si l'intérêt est froid sans relance prévue.`;
+- resultat : "Absent" si personne n'a été rencontré, "RDV obtenu" si un rendez-vous ferme est fixé.
+- est_decideur : "oui" seulement si le débrief le dit ou le laisse clairement entendre (gérant, patron, propriétaire).
+- brouillon_relance : adapté au canal préféré (SMS court, email un peu plus long), 2 à 4 phrases, vouvoiement, rappelle le contexte de la visite et la prochaine étape. Signe avec le prénom du commercial s'il est fourni. Laisse vide si l'intérêt est froid sans relance prévue.`;
 
 // Exemple renvoyé quand aucune clé API n'est configurée, pour tester l'interface.
 function ficheDemo(texte) {
   const dans7j = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   return {
-    etablissement: "Boulangerie Martin (démo)",
-    decideur: "Sophie Martin",
-    role: "Gérante",
-    telephone: "06 12 34 56 78",
-    email: "",
-    adresse: "12 rue de la République",
-    besoin: "Trop de temps perdu sur la gestion des commandes",
-    objection: "Trouve ça cher, veut en parler à son associé",
-    offre: "Abonnement logiciel de caisse",
-    interet: "tiède",
-    prochaine_etape: "Rappeler après discussion avec l'associé",
-    date_relance: dans7j,
+    resultat: "À rappeler",
+    etablissement: "Boulangerie Martin (démo)", activite: "Boulangerie pâtisserie", adresse: "12 rue de la République",
+    taille: "2 boutiques, 8 salariés", meilleur_moment: "Mardi après 14 h",
+    decideur: "Sophie Martin", role: "Gérante", est_decideur: "non", autre_decideur: "Son associé, Paul",
+    telephone: "06 12 34 56 78", email: "", canal_prefere: "SMS",
+    fournisseur_actuel: "Caisse enregistreuse classique", fin_contrat: "", satisfaction: "Lente, pas de suivi des stocks",
+    besoin: "Trop de temps perdu sur la gestion des commandes", gain_attendu: "Gagner 3 h par semaine", urgence: "moyenne",
+    budget: "", delai_decision: "Avant mars",
+    offre: "Abonnement logiciel de caisse", objection: "Trouve ça cher, veut en parler à son associé",
+    reponse_objection: "Proposé un mois d'essai", signaux_achat: "A demandé si la formation était incluse",
+    interet: "tiède", prochaine_etape: "Rappeler après discussion avec l'associé", date_relance: dans7j,
+    brouillon_relance: "Bonjour Madame Martin, merci pour votre accueil. Avez-vous pu en parler avec Paul ? Je peux repasser mardi après-midi pour vous montrer la caisse.",
     resume: "MODE DÉMO, aucune IA appelée. Texte reçu : " + (texte || "(vide)").slice(0, 120),
-    brouillon_relance:
-      "Bonjour Madame Martin, merci pour votre accueil la semaine dernière. Avez-vous pu en parler avec votre associé ? Je peux repasser vous montrer la solution quand cela vous arrange.",
   };
 }
 

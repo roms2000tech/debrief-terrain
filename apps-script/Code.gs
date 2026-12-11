@@ -1,7 +1,7 @@
 // À coller dans Google Sheets : Extensions > Apps Script.
 // Reçoit les fiches validées dans l'appli et ajoute une ligne par fiche.
-const COLONNES = ["cree_le", "etablissement", "decideur", "role", "telephone", "email", "adresse", "besoin", "objection", "offre", "interet", "prochaine_etape", "date_relance", "resume", "brouillon_relance", "debrief"];
-const ENTETES = ["Créée le", "Établissement", "Décideur", "Fonction", "Téléphone", "Email", "Adresse", "Besoin", "Objection", "Offre", "Intérêt", "Prochaine étape", "Date de relance", "Résumé", "Message de relance", "Débrief dicté"];
+const COLONNES = ["cree_le", "resultat", "etablissement", "activite", "adresse", "taille", "meilleur_moment", "decideur", "role", "est_decideur", "autre_decideur", "telephone", "email", "canal_prefere", "fournisseur_actuel", "fin_contrat", "satisfaction", "besoin", "gain_attendu", "urgence", "budget", "delai_decision", "offre", "objection", "reponse_objection", "signaux_achat", "interet", "prochaine_etape", "date_relance", "brouillon_relance", "resume", "debrief"];
+const ENTETES = ["Créée le", "Résultat", "Établissement", "Activité", "Adresse", "Taille", "Meilleur moment", "Contact", "Fonction", "Décideur ?", "Qui décide", "Téléphone", "Email", "Canal préféré", "Fournisseur actuel", "Fin de contrat", "Satisfaction", "Besoin", "Gain attendu", "Urgence", "Budget", "Délai de décision", "Offre", "Objections", "Réponse", "Signaux d'achat", "Intérêt", "Prochaine étape", "Date de relance", "Message de relance", "Résumé", "Débrief dicté"];
 
 function doPost(e) {
   const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];

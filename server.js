@@ -4,6 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import handler from "./api/extract.js";
+import transcrire from "./api/transcribe.js";
 
 // Charge .env.local si présent (ANTHROPIC_API_KEY=...)
 if (fs.existsSync(".env.local")) {
@@ -16,14 +17,14 @@ if (fs.existsSync(".env.local")) {
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml" };
 
 http.createServer(async (req, res) => {
-  if (req.url.startsWith("/api/extract")) {
+  if (req.url.startsWith("/api/")) {
     let brut = "";
     for await (const morceau of req) brut += morceau;
     try { req.body = JSON.parse(brut || "{}"); } catch { req.body = {}; }
     // Petits ajouts pour imiter l'API de Vercel
     res.status = (c) => { res.statusCode = c; return res; };
     res.json = (o) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(o)); };
-    return handler(req, res);
+    return req.url.startsWith("/api/transcribe") ? transcrire(req, res) : handler(req, res);
   }
   const url = decodeURIComponent(req.url.split("?")[0]);
   let fichier = path.join("public", url === "/" ? "index.html" : url);

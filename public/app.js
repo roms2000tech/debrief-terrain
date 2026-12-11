@@ -32,23 +32,42 @@ function afficher(idEcran) {
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => afficher(b.dataset.ecran)));
 
-// ---------- Dictée (reconnaissance vocale du navigateur, gratuite) ----------
+// ---------- Dictée ----------
+// Deux modes :
+// 1. Reconnaissance vocale du navigateur (gratuite, texte en direct) : Chrome Android, ordinateur.
+// 2. Enregistrement audio + transcription serveur (Voxtral) : iPhone, si la clé Mistral est configurée.
+// Sur iPhone sans clé : le bouton ouvre la zone de texte pour utiliser le micro du clavier.
 const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+const estIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let mode = estIOS ? "clavier" : Reco ? "navigateur" : "clavier";
 let reco = null;
 let ecoute = false;
 let texteAvant = "";
 
-if (!Reco) {
-  $("micro-info").textContent = "Dictée non disponible dans ce navigateur. Utilise le micro du clavier pour dicter dans la zone de texte.";
+// La transcription serveur est-elle disponible ? (clé Mistral présente)
+fetch("/api/transcribe").then((r) => r.json()).then((d) => {
+  if (d.disponible && window.MediaRecorder && (estIOS || !Reco)) mode = "enregistrement";
+  majAideMicro();
+}).catch(() => majAideMicro());
+
+function majAideMicro() {
+  $("micro-info").textContent = mode === "clavier"
+    ? "Sur iPhone : appuie sur le bouton, puis sur le micro du clavier pour dicter."
+    : "";
 }
 
+function etatMicro(actif, libelle) {
+  $("btn-micro").classList.toggle("ecoute", actif);
+  $("micro-label").textContent = libelle;
+}
+
+// Mode 1 : navigateur
 function demarrerDictee() {
   reco = new Reco();
   reco.lang = "fr-FR";
   reco.continuous = true;
   reco.interimResults = true;
   texteAvant = $("texte").value ? $("texte").value.trim() + " " : "";
-
   reco.onresult = (ev) => {
     let final = "", provisoire = "";
     for (let i = 0; i < ev.results.length; i++) {
@@ -62,7 +81,6 @@ function demarrerDictee() {
     if (ev.error === "not-allowed") $("micro-info").textContent = "Autorise le micro pour ce site dans les réglages du navigateur.";
     else if (ev.error !== "no-speech" && ev.error !== "aborted") $("micro-info").textContent = "Erreur de dictée : " + ev.error;
   };
-  // Certains téléphones coupent l'écoute après un silence : on relance tant que l'utilisateur n'a pas arrêté.
   reco.onend = () => {
     if (ecoute) {
       texteAvant = $("texte").value.trim() + " ";
@@ -71,21 +89,76 @@ function demarrerDictee() {
   };
   reco.start();
   ecoute = true;
-  $("btn-micro").classList.add("ecoute");
-  $("micro-label").textContent = "J'écoute... appuie pour arrêter";
+  etatMicro(true, "J'écoute... appuie pour arrêter");
 }
-
 function arreterDictee() {
   ecoute = false;
   if (reco) reco.stop();
-  $("btn-micro").classList.remove("ecoute");
-  $("micro-label").textContent = "Appuie pour dicter";
+  etatMicro(false, "Appuie pour dicter");
+}
+
+// Mode 2 : enregistrement puis transcription
+let enregistreur = null, morceaux = [], minuteur = null, debut = 0;
+const DUREE_MAX = 180; // secondes
+
+async function demarrerEnregistrement() {
+  let flux;
+  try {
+    flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    $("micro-info").textContent = "Autorise le micro : Réglages de l'iPhone > Safari > Microphone, ou réessaie.";
+    return;
+  }
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
+  enregistreur = new MediaRecorder(flux, { mimeType: type || undefined, audioBitsPerSecond: 48000 });
+  morceaux = [];
+  enregistreur.ondataavailable = (e) => e.data.size && morceaux.push(e.data);
+  enregistreur.onstop = () => { flux.getTracks().forEach((t) => t.stop()); transcrire(new Blob(morceaux, { type: enregistreur.mimeType || type })); };
+  enregistreur.start();
+  ecoute = true;
+  debut = Date.now();
+  const tic = () => {
+    const s = Math.round((Date.now() - debut) / 1000);
+    etatMicro(true, `Enregistrement ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · appuie pour arrêter`);
+    if (s >= DUREE_MAX) arreterEnregistrement();
+  };
+  tic();
+  minuteur = setInterval(tic, 500);
+}
+function arreterEnregistrement() {
+  ecoute = false;
+  clearInterval(minuteur);
+  if (enregistreur && enregistreur.state !== "inactive") enregistreur.stop();
+  etatMicro(false, "Transcription...");
+}
+async function transcrire(blob) {
+  $("btn-micro").disabled = true;
+  try {
+    const audio = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(blob); });
+    const rep = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio, type: blob.type }) });
+    const data = await rep.json();
+    if (!rep.ok) throw new Error(data.erreur || "Erreur " + rep.status);
+    const avant = $("texte").value.trim();
+    $("texte").value = (avant ? avant + " " : "") + data.texte;
+    localStorage.setItem("brouillon", $("texte").value);
+    $("micro-info").textContent = "";
+  } catch (err) {
+    $("micro-info").textContent = (navigator.onLine ? "Échec de la transcription : " + err.message : "Pas de réseau.") + " Tu peux dicter avec le micro du clavier.";
+  } finally {
+    $("btn-micro").disabled = false;
+    etatMicro(false, "Appuie pour dicter");
+  }
 }
 
 $("btn-micro").addEventListener("click", () => {
-  if (!Reco) { $("texte").focus(); return; }
+  if (mode === "clavier") { $("texte").focus(); return; }
+  if (mode === "enregistrement") return ecoute ? arreterEnregistrement() : demarrerEnregistrement();
   ecoute ? arreterDictee() : demarrerDictee();
 });
+function stopperEcoute() {
+  if (!ecoute) return;
+  mode === "enregistrement" ? arreterEnregistrement() : arreterDictee();
+}
 
 // ---------- Photo (réduite avant envoi pour aller vite et coûter peu) ----------
 let photoData = null;
@@ -126,7 +199,7 @@ $("btn-suppr-photo").addEventListener("click", () => {
 let ficheEnCours = null;
 
 $("btn-analyser").addEventListener("click", async () => {
-  if (ecoute) arreterDictee();
+  if (ecoute) { stopperEcoute(); return toast("Attends la fin de la transcription"); }
   const texte = $("texte").value.trim();
   if (!texte && !photoData) { toast("Dicte ou tape ton débrief d'abord"); return; }
 
@@ -163,34 +236,51 @@ function reduireImageDepuisData(dataUrl, max) {
 $("texte").addEventListener("input", () => localStorage.setItem("brouillon", $("texte").value));
 $("texte").value = localStorage.getItem("brouillon") || "";
 
-// ---------- Fiche à valider ----------
-const CHAMPS = [
-  ["etablissement", "Établissement"],
-  ["decideur", "Décideur"],
-  ["role", "Fonction"],
-  ["telephone", "Téléphone", "tel"],
-  ["email", "Email", "email"],
-  ["adresse", "Adresse"],
-  ["besoin", "Besoin", "zone"],
-  ["objection", "Objection", "zone"],
-  ["offre", "Offre présentée"],
-  ["interet", "Intérêt", "interet"],
-  ["prochaine_etape", "Prochaine étape"],
-  ["date_relance", "Date de relance", "date"],
-  ["brouillon_relance", "Message de relance", "zone"],
-  ["resume", "Résumé", "zone"],
+// ---------- Fiche à valider (7 blocs) ----------
+const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"];
+const BLOCS = [
+  { titre: "Résultat de la visite", ouvert: true, champs: [["resultat", "Résultat", RESULTATS]] },
+  { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Taille (salariés, points de vente)"], ["meilleur_moment", "Meilleur moment pour repasser"]] },
+  { titre: "Contact", ouvert: true, champs: [["decideur", "Nom"], ["role", "Fonction"], ["est_decideur", "Est-ce le décideur ?", ["oui", "non", "inconnu"]], ["autre_decideur", "Sinon, qui décide ?"], ["telephone", "Téléphone", "tel"], ["email", "Email", "email"], ["canal_prefere", "Canal préféré", ["SMS", "Appel", "Email", "Visite", "inconnu"]]] },
+  { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
+  { titre: "Besoin et qualification", champs: [["besoin", "Problème exprimé", "zone"], ["gain_attendu", "Ce qu'il y gagnerait", "zone"], ["urgence", "Urgence", ["haute", "moyenne", "faible", "inconnue"]], ["budget", "Budget évoqué"], ["delai_decision", "Délai de décision"]] },
+  { titre: "Échange", champs: [["offre", "Offre présentée"], ["objection", "Objections", "zone"], ["reponse_objection", "Ta réponse", "zone"], ["signaux_achat", "Signaux d'achat", "zone"]] },
+  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["prochaine_etape", "Prochaine étape"], ["date_relance", "Date de relance", "date"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
 ];
 
+// Infos clés d'une prospection réussie : on signale celles qui manquent
+const CLES = [
+  ["decideur", "nom du contact"],
+  ["est_decideur", "décideur ?", (v) => v && v !== "inconnu"],
+  ["telephone", "téléphone ou email", (v, f) => v || f.email],
+  ["besoin", "besoin"],
+  ["fournisseur_actuel", "fournisseur actuel"],
+  ["budget", "budget"],
+  ["delai_decision", "délai de décision"],
+  ["prochaine_etape", "prochaine étape"],
+];
+function infosManquantes(f) {
+  if (f.resultat === "Absent") return [];
+  return CLES.filter(([cle, , ok]) => !(ok ? ok(f[cle], f) : String(f[cle] || "").trim())).map(([, lib]) => lib);
+}
+
+function rendreChamp([cle, libelle, type], f) {
+  const v = echapper(f[cle]);
+  let champ;
+  if (Array.isArray(type)) champ = `<select name="${cle}">${type.map((o) => `<option ${o === f[cle] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+  else if (type === "zone") champ = `<textarea name="${cle}" rows="3">${v}</textarea>`;
+  else champ = `<input name="${cle}" type="${type || "text"}" value="${v}">`;
+  return `<label>${libelle}${champ}</label>`;
+}
+
 function rendreFormulaire(f) {
-  $("form-fiche").innerHTML = CHAMPS.map(([cle, libelle, type]) => {
-    const v = echapper(f[cle]);
-    let champ;
-    if (type === "zone") champ = `<textarea name="${cle}" rows="3">${v}</textarea>`;
-    else if (type === "interet")
-      champ = `<select name="${cle}">${["chaud", "tiède", "froid", "inconnu"].map((o) => `<option ${o === f[cle] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
-    else champ = `<input name="${cle}" type="${type || "text"}" value="${v}">`;
-    return `<label>${libelle}${champ}</label>`;
-  }).join("");
+  const manque = infosManquantes(f);
+  $("infos-manquantes").hidden = !manque.length;
+  $("infos-manquantes").innerHTML = manque.length ? `<strong>À demander la prochaine fois :</strong> ${manque.join(", ")}` : "";
+  $("form-fiche").innerHTML = BLOCS.map((b, i) => `<details class="bloc" ${b.ouvert ? "open" : ""}>
+      <summary><span class="num">${i + 1}</span>${b.titre}</summary>
+      <div class="contenu">${b.champs.map((c) => rendreChamp(c, f)).join("")}</div>
+    </details>`).join("");
 }
 
 $("btn-annuler").addEventListener("click", () => afficher("ecran-debrief"));
@@ -220,7 +310,7 @@ $("btn-valider").addEventListener("click", async () => {
 });
 
 // ---------- Export Google Sheets (via un petit script Google, voir le guide) ----------
-const COLONNES = ["cree_le", "etablissement", "decideur", "role", "telephone", "email", "adresse", "besoin", "objection", "offre", "interet", "prochaine_etape", "date_relance", "resume", "brouillon_relance", "debrief"];
+const COLONNES = ["cree_le", "resultat", "etablissement", "activite", "adresse", "taille", "meilleur_moment", "decideur", "role", "est_decideur", "autre_decideur", "telephone", "email", "canal_prefere", "fournisseur_actuel", "fin_contrat", "satisfaction", "besoin", "gain_attendu", "urgence", "budget", "delai_decision", "offre", "objection", "reponse_objection", "signaux_achat", "interet", "prochaine_etape", "date_relance", "brouillon_relance", "resume", "debrief"];
 
 async function envoyerSheets(fiche) {
   const url = stock.reglage("sheets");
@@ -254,7 +344,7 @@ function carteRelance(f, enRetard) {
   actions.push(`<button data-fait="${f.id}">Fait</button>`);
   return `<div class="carte ${enRetard ? "retard" : ""}">
     <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-    <div class="meta">${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
+    <div class="meta">${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span> ` : ""}${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
     <div class="meta">${echapper(f.prochaine_etape)}</div>
     ${msg ? `<div class="msg">${echapper(msg)}</div>` : ""}
     <div class="actions">${actions.join("")}</div>

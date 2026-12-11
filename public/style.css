@@ -106,3 +106,17 @@ nav button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; st
 nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd24d, var(--or)); }
 .pastille { position: absolute; top: 2px; right: calc(50% - 22px); min-width: 18px; height: 18px; line-height: 18px; background: var(--rouge); color: #fff; border-radius: 9px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 .toast { position: fixed; bottom: calc(96px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: #fff; color: var(--nuit); font-weight: 600; padding: 11px 18px; border-radius: 200px; font-size: 14px; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap; }
+
+/* Aide « pense à dire » et fiche en blocs */
+.centre { text-align: center; }
+.pense { font-size: 13px; color: var(--doux); line-height: 1.6; text-align: center; margin: 4px 0 14px; }
+.manquantes { font-size: 14px; color: var(--doux-2); background: var(--or-doux); border: 1px solid var(--or-bord); border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; line-height: 1.5; }
+.manquantes strong { color: var(--or); font-weight: 600; }
+.bloc { background: var(--surface); border: 1px solid rgba(255,255,255,.08); border-radius: 20px; margin-bottom: 10px; overflow: hidden; }
+.bloc summary { list-style: none; cursor: pointer; padding: 14px 16px; font-family: var(--titre); font-weight: 700; color: #fff; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+.bloc summary::-webkit-details-marker { display: none; }
+.bloc summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--doux); border-bottom: 2px solid var(--doux); transform: rotate(45deg); transition: transform .2s; }
+.bloc[open] summary::after { transform: rotate(225deg); }
+.bloc .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: var(--nuit); background: var(--or); }
+.bloc .contenu { padding: 0 16px 4px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--or); border: 1px solid var(--or-bord); border-radius: 200px; padding: 1px 8px; margin-right: 4px; }

@@ -4,31 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Débrief Terrain</title>
-  <meta name="theme-color" content="#1f4e79">
+  <meta name="theme-color" content="#050516">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Red+Hat+Display:wght@500;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div class="ciel" aria-hidden="true"></div>
   <header>
-    <h1>Débrief Terrain</h1>
+    <div class="marque"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></div>
     <span id="badge-demo" class="badge" hidden>démo</span>
   </header>
 
   <main>
     <!-- 1. Nouveau débrief -->
     <section id="ecran-debrief" class="ecran actif">
-      <p class="aide">Sors de chez le prospect, appuie sur le micro et raconte la visite en 30 secondes : qui, besoin, objection, offre, suite.</p>
+      <div class="hero">
+        <span class="pilule"><span class="point"></span>Juste après ta visite</span>
+        <h1 class="titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
+        <p class="aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
+      </div>
       <button id="btn-micro" class="micro" aria-label="Dicter le débrief">
-        <span class="rond"></span><span id="micro-label">Appuie pour dicter</span>
+        <span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span><span id="micro-label">Appuie pour dicter</span>
       </button>
       <p id="micro-info" class="petit"></p>
-      <textarea id="texte" rows="7" placeholder="Le texte dicté apparaît ici. Tu peux aussi taper ou utiliser la dictée du clavier."></textarea>
+      <textarea id="texte" rows="4" placeholder="Le texte dicté apparaît ici. Tu peux aussi taper ou utiliser la dictée du clavier."></textarea>
 
       <div class="ligne">
         <label class="btn secondaire">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
           Photo (carte, devanture)
           <input id="photo" type="file" accept="image/*" capture="environment" hidden>
         </label>
@@ -42,6 +52,7 @@
 
     <!-- 2. Fiche à valider -->
     <section id="ecran-fiche" class="ecran">
+      <h2 class="titre-ecran">Ta fiche est prête</h2>
       <p class="aide">Vérifie, corrige si besoin, puis valide.</p>
       <form id="form-fiche"></form>
       <button id="btn-valider" class="btn principal">Valider la fiche</button>
@@ -50,7 +61,7 @@
 
     <!-- 3. Relances -->
     <section id="ecran-relances" class="ecran">
-      <h2>Relances du jour</h2>
+      <h2 class="titre-ecran">Relances <span class="or">du jour</span></h2>
       <div id="liste-relances"></div>
       <h2>À venir</h2>
       <div id="liste-avenir"></div>
@@ -59,7 +70,7 @@
     <!-- 4. Historique -->
     <section id="ecran-historique" class="ecran">
       <div class="ligne">
-        <h2>Fiches</h2>
+        <h2 class="titre-ecran">Mes fiches</h2>
         <button id="btn-csv" class="btn secondaire petit-btn">Exporter CSV</button>
       </div>
       <div id="liste-fiches"></div>
@@ -67,7 +78,7 @@
 
     <!-- 5. Réglages -->
     <section id="ecran-reglages" class="ecran">
-      <h2>Réglages</h2>
+      <h2 class="titre-ecran">Réglages</h2>
       <label>Ton prénom (signature des messages)
         <input id="reglage-prenom" type="text" autocomplete="given-name">
       </label>
@@ -83,10 +94,10 @@
   </main>
 
   <nav>
-    <button data-ecran="ecran-debrief" class="actif">Débrief</button>
-    <button data-ecran="ecran-relances">Relances <span id="nb-relances" class="pastille" hidden></span></button>
-    <button data-ecran="ecran-historique">Fiches</button>
-    <button data-ecran="ecran-reglages">Réglages</button>
+    <button data-ecran="ecran-debrief" class="actif"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Débrief</button>
+    <button data-ecran="ecran-relances"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>Relances <span id="nb-relances" class="pastille" hidden></span></button>
+    <button data-ecran="ecran-historique"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Fiches</button>
+    <button data-ecran="ecran-reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Réglages</button>
   </nav>
 
   <script src="/app.js"></script>

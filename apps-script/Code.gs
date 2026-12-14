@@ -44,6 +44,14 @@ function trouverLigne(f, id) {
 // Lecture : l'appli récupère tout l'historique
 function doGet(e) {
   if ((e.parameter.code || "") !== CODE) return json({ erreur: "code" });
+  // Bouton « Ajouter à l'agenda » de l'appli
+  if (e.parameter.action === "agenda") {
+    try {
+      return json({ ok: majAgenda(JSON.parse(e.parameter.fiche), true) });
+    } catch (err) {
+      return json({ erreur: String(err) });
+    }
+  }
   const f = feuille();
   const n = f.getLastRow() - 1;
   if (n < 1) return json({ fiches: [] });
@@ -70,10 +78,13 @@ function doPost(e) {
         else f.getRange(f.getLastRow() + 1, 1, 1, COLONNES.length).setValues(valeurs);
       });
       (demande.fiches || []).forEach(envoyerNotion);
+      // Relance déplacée ou faite : l'événement Google Agenda suit (s'il existe)
+      (demande.fiches || []).forEach((x) => { try { majAgenda(x, false); } catch (err) { console.log(err); } });
     } else if (demande.action === "supprimer") {
       const ligne = trouverLigne(f, demande.id);
       if (ligne) f.deleteRow(ligne);
       supprimerNotion(demande.id);
+      try { majAgenda({ id: demande.id }, false); } catch (err) { console.log(err); }
     } else if (demande.action === "vider") {
       if (f.getLastRow() > 1) f.deleteRows(2, f.getLastRow() - 1);
     }
@@ -331,4 +342,57 @@ function listerNotion() {
     });
   });
   Logger.log(lignes.join("\n"));
+}
+
+
+// ---------- Google Agenda ----------
+// Le bouton « Ajouter à l'agenda » crée un événement à 9 h le jour de la relance.
+// Si la date change, l'événement est déplacé ; si la relance est faite ou la fiche supprimée, il est retiré.
+// Première fois : choisis "autoriserAgenda" dans la liste en haut, clique sur Exécuter, autorise.
+const AGENDA = "romain.julier@gmail.com";
+
+function agenda() {
+  return CalendarApp.getCalendarById(AGENDA) || CalendarApp.getDefaultCalendar();
+}
+
+function autoriserAgenda() {
+  console.log("OK : agenda « " + agenda().getName() + " » prêt.");
+}
+
+function majAgenda(fiche, creer) {
+  if (!fiche || !fiche.id) return "rien";
+  const p = proprietes();
+  const cle = "agenda_" + fiche.id;
+  const idEv = p.getProperty(cle);
+  if (!idEv && !creer) return "rien";
+  const cal = agenda();
+  let ev = null;
+  if (idEv) { try { ev = cal.getEventById(idEv); } catch (err) { ev = null; } }
+  if (!fiche.date_relance || fiche.relance_faite) {
+    if (ev) ev.deleteEvent();
+    if (idEv) p.deleteProperty(cle);
+    return "retiré";
+  }
+  const d = String(fiche.date_relance).split("-").map(Number);
+  const debut = new Date(d[0], d[1] - 1, d[2], 9, 0);
+  const fin = new Date(d[0], d[1] - 1, d[2], 9, 15);
+  const titre = "Relancer " + (fiche.etablissement || "prospect") + (fiche.marque ? " (" + fiche.marque + ")" : "");
+  const description = [
+    fiche.decideur ? "Contact : " + fiche.decideur + (fiche.role ? ", " + fiche.role : "") : "",
+    fiche.telephone ? "Tél : " + fiche.telephone : "",
+    fiche.email ? "Email : " + fiche.email : "",
+    fiche.adresse ? "Adresse : " + fiche.adresse : "",
+    fiche.prochaine_etape ? "Prochaine étape : " + fiche.prochaine_etape : "",
+    fiche.brouillon_relance ? "\nMessage :\n" + fiche.brouillon_relance : "",
+  ].filter(String).join("\n");
+  if (ev) {
+    ev.setTime(debut, fin);
+    ev.setTitle(titre);
+    ev.setDescription(description);
+    return "mis à jour";
+  }
+  ev = cal.createEvent(titre, debut, fin, { description: description, location: fiche.adresse || "" });
+  ev.addPopupReminder(0);
+  p.setProperty(cle, ev.getId());
+  return "créé";
 }

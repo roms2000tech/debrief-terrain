@@ -211,3 +211,4 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 @keyframes tourne-charge { to { transform: rotate(360deg); } }
 .q-autre .btn.envoyer { width: auto; margin: 0; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .q-autre .btn.envoyer svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tag-doublon { color: #fff; background: var(--rouge); border-color: var(--rouge); }

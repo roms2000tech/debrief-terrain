@@ -611,6 +611,17 @@ $("btn-valider").addEventListener("click", async () => {
   const finEnvoi = boutonEnCours($("btn-valider"), "Envoi en cours...");
   try { await Promise.all([validerFiche(), new Promise((r) => setTimeout(r, 600))]); } finally { envoiEnCours = false; finEnvoi(); }
 });
+// ---------- Doublons : un seul prospect par fiche (par marque) ----------
+const normNom = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const normTel = (v) => String(v || "").replace(/\D/g, "").replace(/^33/, "0");
+function memeProspect(a, b) {
+  if (marqueDe(a) !== marqueDe(b)) return false;
+  const na = normNom(a.etablissement), nb = normNom(b.etablissement);
+  const ta = normTel(a.telephone), tb = normTel(b.telephone);
+  return (na.length >= 2 && na === nb) || (ta.length >= 9 && ta === tb);
+}
+const trouverDoublon = (f, sauf) => stock.fiches().find((x) => x.id !== sauf && memeProspect(x, f));
+
 async function validerFiche() {
   const donnees = await corrigerTapes(Object.fromEntries(new FormData($("form-fiche")).entries()));
   if (ficheEnCours) delete ficheEnCours.champs_tapes;
@@ -630,6 +641,31 @@ async function validerFiche() {
     majPastille();
     synchroniser();
     return afficher(retour);
+  }
+  // Prospect déjà dans l'historique : on met à jour sa fiche au lieu d'en créer une 2e
+  const doublon = trouverDoublon({ ...ficheEnCours, ...donnees });
+  if (doublon) {
+    const le = new Date(doublon.cree_le).toLocaleDateString("fr-FR");
+    if (!confirm(`Doublon : « ${doublon.etablissement || "ce prospect"} » a déjà une fiche (${le}).\n\nOK : ajouter ces infos à la fiche existante.\nAnnuler : revenir à la fiche.`)) return;
+    const nouveau = Object.fromEntries(Object.entries(donnees).map(([k, v]) => [k, String(v).trim()]).filter(([, v]) => v));
+    if (normNom(nouveau.etablissement) === normNom(doublon.etablissement)) delete nouveau.etablissement;
+    const fusion = {
+      ...doublon,
+      ...nouveau,
+      debrief: [doublon.debrief, ficheEnCours.debrief].filter(Boolean).join("\n\n---\n\n"),
+      photo: ficheEnCours.photo || doublon.photo,
+      modifie_le: new Date().toISOString(),
+      a_verifier: false,
+      a_envoyer: true,
+    };
+    if (nouveau.date_relance && nouveau.date_relance !== doublon.date_relance) fusion.relance_faite = false;
+    stock.sauver(stock.fiches().map((x) => (x.id === doublon.id ? fusion : x)));
+    supprimerBrouillon(ficheEnCours.id_brouillon);
+    viderDebrief();
+    const envoye = await synchroniser();
+    toast(envoye ? "Fiche existante mise à jour et sauvegardée" : "Fiche existante mise à jour");
+    majPastille();
+    return afficher("ecran-relances");
   }
   supprimerBrouillon(ficheEnCours.id_brouillon);
   delete ficheEnCours.suggestions;
@@ -816,7 +852,7 @@ function carteRelance(f, enRetard) {
   if (msg) actions.push(`<button data-copier="${f.id}">Copier le message</button>`);
   if (tel) actions.push(`<a href="sms:${tel}?&body=${encodeURIComponent(msg)}">SMS</a>`, `<a href="tel:${tel}">Appeler</a>`);
   if (f.email) actions.push(`<a href="mailto:${encodeURIComponent(f.email)}?subject=${encodeURIComponent("Suite à notre rencontre")}&body=${encodeURIComponent(msg)}">Email</a>`);
-  actions.push(`<button data-agenda="${f.id}">Ajouter à l'agenda</button>`);
+  actions.push(`<button data-agenda="${f.id}">Ajouter à Google Agenda</button>`);
   actions.push(`<button data-fait="${f.id}">Fait</button>`);
   return `<div class="carte ${enRetard ? "retard" : ""}" data-ouvrir="${f.id}">
     <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
@@ -849,6 +885,38 @@ function majPastille() {
   if (navigator.setAppBadge) n ? navigator.setAppBadge(n).catch(() => {}) : navigator.clearAppBadge().catch(() => {});
 }
 
+// Google Agenda : via le script Google (événement créé directement, rappel à 9 h).
+// Sans script branché : ouvre Google Agenda avec l'événement prérempli.
+const COMPTE_AGENDA = "romain.julier@gmail.com";
+async function ajouterAgenda(f, btn) {
+  const url = stock.reglage("sheets");
+  if (url && navigator.onLine) {
+    const fin = boutonEnCours(btn, "Ajout...");
+    try {
+      const champs = ["id", "etablissement", "marque", "decideur", "role", "telephone", "email", "adresse", "prochaine_etape", "brouillon_relance", "date_relance", "relance_faite"];
+      const fiche = Object.fromEntries(champs.map((c) => [c, f[c] || ""]));
+      const r = await fetch(url + (url.includes("?") ? "&" : "?") + "code=" + encodeURIComponent(codeAcces()) + "&action=agenda&fiche=" + encodeURIComponent(JSON.stringify(fiche)));
+      const d = await r.json();
+      if (d.ok) return toast(d.ok === "mis à jour" ? "Rendez-vous mis à jour dans Google Agenda" : "Ajouté à ton Google Agenda, " + dateFr(f.date_relance) + " à 9 h");
+    } catch {
+      // on passe au lien Google Agenda
+    } finally {
+      fin();
+    }
+  }
+  const d = f.date_relance.replace(/-/g, "");
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: "Relancer " + (f.etablissement || "prospect") + (f.marque ? " (" + f.marque + ")" : ""),
+    dates: `${d}T090000/${d}T091500`,
+    ctz: "Europe/Paris",
+    details: [f.decideur, f.telephone, f.prochaine_etape, "", f.brouillon_relance].filter((x) => x !== undefined).join("\n"),
+    location: f.adresse || "",
+    authuser: COMPTE_AGENDA,
+  });
+  window.open("https://calendar.google.com/calendar/render?" + params, "_blank");
+}
+
 // Fichier agenda (.ics) avec rappel à 9 h : le téléphone notifie, sans serveur.
 function telechargerIcs(f) {
   const d = f.date_relance.replace(/-/g, "");
@@ -879,7 +947,7 @@ document.addEventListener("click", async (e) => {
     await navigator.clipboard.writeText(trouver(t.dataset.copier).brouillon_relance);
     toast("Message copié");
   } else if (t.dataset.agenda) {
-    telechargerIcs(trouver(t.dataset.agenda));
+    ajouterAgenda(trouver(t.dataset.agenda), t);
   } else if (t.dataset.fait) {
     stock.sauver(stock.fiches().map((f) => (f.id === t.dataset.fait ? { ...f, relance_faite: true, relance_faite_le: new Date().toISOString(), a_envoyer: true } : f)));
     rendreRelances();
@@ -902,12 +970,13 @@ document.addEventListener("click", async (e) => {
 // ---------- Historique + CSV ----------
 function rendreFiches() {
   const fiches = stock.fiches().filter(duFiltre);
+  const doublons = new Set(fiches.filter((f) => fiches.some((x) => x.id !== f.id && memeProspect(x, f))).map((f) => f.id));
   $("liste-fiches").innerHTML = fiches.length
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
         ${f.date_relance ? `<div class="relance-carte">Relance : ${dateFr(f.date_relance)}${f.relance_faite ? " (faite)" : ""}</div>` : ""}
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-        ${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
+        ${doublons.has(f.id) ? `<span class="tag tag-doublon">Doublon</span>` : ""}${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}

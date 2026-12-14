@@ -296,10 +296,13 @@ $("btn-analyser").addEventListener("click", async () => {
     }
     const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom") });
     $("badge-demo").hidden = !data.demo;
-    ficheEnCours = { ...data.fiche, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
+    ficheEnCours = { ...data.fiche, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null, id_brouillon: nouvelId(), brouillon_le: new Date().toISOString() };
     idEdition = null;
     modeFiche(false);
     $("etat-analyse").textContent = "";
+    // Enregistrée tout de suite en brouillon : rien n'est perdu si l'appli se ferme
+    sauverBrouillon();
+    viderDebrief();
     lancerQuestions(ficheEnCours);
   } catch (err) {
     if (err.serveur) {
@@ -471,6 +474,7 @@ function poserQuestion() {
 function repondre(valeur) {
   const q = questionsRestantes[questionIndex];
   if (q && valeur) ficheEnCours[q.champ] = valeur;
+  sauverBrouillon();
   questionIndex++;
   poserQuestion();
 }
@@ -551,6 +555,7 @@ function ouvrirFiche(id) {
 }
 
 $("btn-annuler").addEventListener("click", () => {
+  if (!idEdition && ficheEnCours?.id_brouillon) { sauverBrouillon(); toast("Gardée dans les brouillons"); }
   const retour = idEdition ? ecranRetour : "ecran-debrief";
   idEdition = null;
   modeFiche(false);
@@ -576,7 +581,10 @@ $("btn-valider").addEventListener("click", async () => {
     synchroniser();
     return afficher(retour);
   }
+  supprimerBrouillon(ficheEnCours.id_brouillon);
   delete ficheEnCours.suggestions;
+  delete ficheEnCours.id_brouillon;
+  delete ficheEnCours.brouillon_le;
   const fiche = {
     ...ficheEnCours,
     ...donnees,
@@ -594,6 +602,63 @@ $("btn-valider").addEventListener("click", async () => {
   toast(envoye ? "Fiche enregistrée et sauvegardée dans le Sheet" : "Fiche enregistrée");
   majPastille();
   afficher("ecran-relances");
+});
+
+// ---------- Brouillons : fiches pas encore validées ----------
+const brouillons = {
+  lire: () => JSON.parse(localStorage.getItem("brouillons") || "[]"),
+  ecrire: (b) => localStorage.setItem("brouillons", JSON.stringify(b)),
+};
+function sauverBrouillon() {
+  if (!ficheEnCours?.id_brouillon || idEdition) return;
+  ficheEnCours.brouillon_le = new Date().toISOString();
+  try {
+    brouillons.ecrire([ficheEnCours, ...brouillons.lire().filter((b) => b.id_brouillon !== ficheEnCours.id_brouillon)]);
+  } catch {
+    // mémoire pleine : on retente sans la photo
+    brouillons.ecrire([{ ...ficheEnCours, photo: null }, ...brouillons.lire().filter((b) => b.id_brouillon !== ficheEnCours.id_brouillon)]);
+  }
+  majBrouillons();
+}
+function supprimerBrouillon(id) {
+  brouillons.ecrire(brouillons.lire().filter((b) => b.id_brouillon !== id));
+  majBrouillons();
+}
+function reprendreBrouillon(id) {
+  const b = brouillons.lire().find((x) => x.id_brouillon === id);
+  if (!b) return;
+  ficheEnCours = b;
+  idEdition = null;
+  modeFiche(false);
+  lancerQuestions(ficheEnCours);
+}
+function majBrouillons() {
+  const liste = brouillons.lire();
+  const n = liste.length;
+  $("bandeau-brouillons").hidden = !n;
+  $("bandeau-brouillons").innerHTML = n
+    ? `<strong>${n} brouillon${n > 1 ? "s" : ""} à terminer.</strong> ${n === 1 ? echapper(liste[0].etablissement || "Sans nom") : "Retrouve-les dans Fiches."}<br><button class="btn secondaire petit-btn" data-reprendre="${liste[0].id_brouillon}">Reprendre ${n > 1 ? "le dernier" : ""}</button>`
+    : "";
+  $("zone-brouillons").innerHTML = n
+    ? `<h2>Brouillons <span class="or">${n}</span></h2>` + liste.map((b) => `<div class="carte brouillon">
+        <h3>${echapper(b.etablissement || "Sans nom")}</h3>
+        <span class="tag tag-verifier">Brouillon</span>${b.marque ? `<span class="tag">${echapper(b.marque)}</span>` : ""}
+        <div class="meta">${new Date(b.brouillon_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(b.resume)}</div>
+        <div class="actions" style="margin-top:8px"><button data-reprendre="${b.id_brouillon}">Reprendre</button><button data-suppr-brouillon="${b.id_brouillon}">Supprimer</button></div>
+      </div>`).join("")
+    : "";
+}
+// Ce qui est modifié dans la fiche est aussi gardé dans le brouillon
+$("form-fiche").addEventListener("input", () => {
+  if (idEdition || !ficheEnCours?.id_brouillon) return;
+  Object.assign(ficheEnCours, Object.fromEntries(new FormData($("form-fiche")).entries()));
+  sauverBrouillon();
+});
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-reprendre], [data-suppr-brouillon]");
+  if (!t) return;
+  if (t.dataset.reprendre) reprendreBrouillon(t.dataset.reprendre);
+  else if (confirm("Supprimer ce brouillon ?")) supprimerBrouillon(t.dataset.supprBrouillon);
 });
 
 // ---------- Sauvegarde Google Sheets (via un petit script Google, voir le guide) ----------
@@ -890,5 +955,6 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 localStorage.removeItem("code-acces"); // ancienne version : le code n'est plus gardé
 majPastille();
 majFile();
+majBrouillons();
 verrouiller();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

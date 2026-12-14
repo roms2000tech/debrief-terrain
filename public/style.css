@@ -156,3 +156,16 @@ nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd2
 .choix-marque { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; }
 .choix-marque button { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 200px; border: 1px solid var(--bord); background: var(--surface); color: var(--doux-2); cursor: pointer; }
 .choix-marque button.actif { background: var(--or); border-color: var(--or); color: var(--nuit); }
+
+/* Questions à choix */
+.q-choix { display: grid; gap: 10px; margin: 18px 0 14px; }
+.q-choix button { display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; font-size: 16px; color: #fff; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--bord); background: var(--surface); cursor: pointer; }
+.q-choix button:active { background: var(--or-doux); border-color: var(--or-bord); }
+.q-choix .lettre { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--nuit); background: var(--or); }
+.q-autre { display: flex; gap: 8px; }
+.q-autre input { flex: 1; }
+.q-autre .btn { padding: 13px 18px; }
+
+/* Champs date centrés (iPhone) */
+input[type=date] { display: block; text-align: center; min-height: 50px; -webkit-appearance: none; appearance: none; }
+input[type=date]::-webkit-date-and-time-value { text-align: center; }

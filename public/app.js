@@ -299,9 +299,8 @@ $("btn-analyser").addEventListener("click", async () => {
     ficheEnCours = { ...data.fiche, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
     idEdition = null;
     modeFiche(false);
-    rendreFormulaire(ficheEnCours);
     $("etat-analyse").textContent = "";
-    afficher("ecran-fiche");
+    lancerQuestions(ficheEnCours);
   } catch (err) {
     if (err.serveur) {
       $("etat-analyse").textContent = "Échec : " + err.message;
@@ -426,11 +425,69 @@ function majMarque() {
 document.querySelectorAll("[data-marque]").forEach((b) => b.addEventListener("click", () => { stock.regler("marque", b.dataset.marque); majMarque(); }));
 majMarque();
 
+const TYPES_ENTREPRISE = ["inconnu", "Indépendant / auto-entrepreneur", "TPE (moins de 10 salariés)", "PME (10 à 249 salariés)", "ETI (250 à 4 999 salariés)", "Grand compte", "Franchise / réseau", "Association", "Collectivité / public"];
+
+// ---------- Questions à choix sur les infos essentielles manquantes ----------
+const plusJours = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
+const QUESTIONS = [
+  { champ: "etablissement", titre: "Quel est le nom de l'établissement ?", saisie: "text" },
+  { champ: "activite", titre: "Quelle est son activité ?", choix: ["Restaurant", "Bar / Brasserie", "Salon (coiffure / beauté)", "Commerce / Magasin", "Artisan / BTP", "Santé / Bien-être", "Hôtel / Hébergement", "Agence immobilière"] },
+  { champ: "decideur", titre: "Comment s'appelle ton contact ?", saisie: "text", contact: true },
+  { champ: "role", titre: "Quelle est sa fonction ?", choix: ["Gérant(e)", "Propriétaire", "Directeur / Directrice", "Responsable", "Associé(e)", "Salarié(e)"], contact: true },
+  { champ: "telephone", titre: "Son numéro de téléphone ?", saisie: "tel", contact: true },
+  { champ: "email", titre: "Son adresse email ?", saisie: "email", contact: true },
+  { champ: "besoin", titre: "Quel problème a-t-il exprimé ?", choix: { "Go EASY": ["Peu visible sur Google", "Pas de site ou site vieillot", "Pas assez d'avis clients", "Pas de photos ou vidéos de qualité", "Pas le temps de gérer sa com"], "Flashbacks": ["Fidéliser ses clients", "Trouver un cadeau original", "Se démarquer de la concurrence", "Créer un souvenir marquant"] }, contact: true },
+  { champ: "prochaine_etape", titre: "Quelle est la suite ?", choix: ["Rappeler", "Repasser sur place", "Caler un rendez-vous", "Envoyer un devis", "Envoyer une présentation par email", "Faire un audit gratuit"] },
+  { champ: "date_relance", titre: "Quand le relancer ?", saisie: "date", choix: [["Demain", 1], ["Dans 3 jours", 3], ["Dans 1 semaine", 7], ["Dans 2 semaines", 14], ["Dans 1 mois", 30]] },
+];
+let questionsRestantes = [], questionIndex = 0, questionsTotal = 0;
+
+function lancerQuestions(f) {
+  questionsRestantes = QUESTIONS.filter((q) => !String(f[q.champ] || "").trim() && !(q.contact && f.resultat === "Absent"));
+  questionsTotal = questionsRestantes.length;
+  questionIndex = 0;
+  if (!questionsTotal) return finirQuestions();
+  afficher("ecran-questions");
+  poserQuestion();
+}
+
+function poserQuestion() {
+  const q = questionsRestantes[questionIndex];
+  if (!q) return finirQuestions();
+  $("q-progression").textContent = `Question ${questionIndex + 1} sur ${questionsTotal} · infos essentielles`;
+  $("q-titre").textContent = q.titre;
+  const ia = (ficheEnCours.suggestions && ficheEnCours.suggestions[q.champ]) || [];
+  let options = Array.isArray(q.choix) ? q.choix : q.choix ? q.choix[ficheEnCours.marque] || q.choix["Go EASY"] : [];
+  if (q.champ !== "date_relance") options = [...new Set([...ia, ...options])].slice(0, 6).map((o) => [o, o]);
+  else options = options.map(([lib, n]) => [`${lib} (${dateFr(plusJours(n))})`, plusJours(n)]);
+  $("q-choix").innerHTML = options.map(([lib, val], i) =>
+    `<button type="button" data-reponse="${echapper(val)}"><span class="lettre">${String.fromCharCode(65 + i)}</span>${echapper(lib)}</button>`).join("");
+  $("q-saisie").type = q.saisie || "text";
+  $("q-saisie").value = "";
+  $("q-saisie").placeholder = q.saisie === "date" ? "" : options.length ? "Autre réponse" : "Tape ou dicte avec le micro du clavier";
+  if (!options.length) setTimeout(() => $("q-saisie").focus(), 100);
+}
+
+function repondre(valeur) {
+  const q = questionsRestantes[questionIndex];
+  if (q && valeur) ficheEnCours[q.champ] = valeur;
+  questionIndex++;
+  poserQuestion();
+}
+function finirQuestions() {
+  rendreFormulaire(ficheEnCours);
+  afficher("ecran-fiche");
+}
+$("q-choix").addEventListener("click", (e) => { const b = e.target.closest("[data-reponse]"); if (b) repondre(b.dataset.reponse); });
+$("q-form").addEventListener("submit", (e) => { e.preventDefault(); repondre($("q-saisie").value.trim()); });
+$("q-passer").addEventListener("click", () => repondre(""));
+$("q-tout-passer").addEventListener("click", finirQuestions);
+
 const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"];
 const BLOCS = [
   { titre: "Résultat de la visite", ouvert: true, champs: [["marque", "Marque (pipeline Notion)", MARQUES], ["resultat", "Résultat", RESULTATS]] },
-  { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Taille (salariés, points de vente)"], ["meilleur_moment", "Meilleur moment pour repasser"]] },
-  { titre: "Contact", ouvert: true, champs: [["decideur", "Nom"], ["role", "Fonction"], ["est_decideur", "Est-ce le décideur ?", ["oui", "non", "inconnu"]], ["autre_decideur", "Sinon, qui décide ?"], ["telephone", "Téléphone", "tel"], ["email", "Email", "email"], ["canal_prefere", "Canal préféré", ["SMS", "Appel", "Email", "Visite", "inconnu"]]] },
+  { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Type d'entreprise", TYPES_ENTREPRISE], ["meilleur_moment", "Meilleur jour pour repasser", "date"]] },
+  { titre: "Contact", ouvert: true, champs: [["decideur", "Nom"], ["role", "Fonction"], ["est_decideur", "Est-ce le décideur ?", ["oui", "non", "inconnu"]], ["autre_decideur", "Sinon, qui décide ?"], ["telephone", "Téléphone", "tel"], ["email", "Email", "email"]] },
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
   { titre: "Besoin et qualification", champs: [["besoin", "Problème exprimé", "zone"], ["gain_attendu", "Ce qu'il y gagnerait", "zone"], ["urgence", "Urgence", ["haute", "moyenne", "faible", "inconnue"]], ["budget", "Budget évoqué"], ["delai_decision", "Délai de décision"]] },
   { titre: "Échange", champs: [["offre", "Offre présentée"], ["objection", "Objections", "zone"], ["reponse_objection", "Ta réponse", "zone"], ["signaux_achat", "Signaux d'achat", "zone"]] },
@@ -447,6 +504,7 @@ const CLES = [
   ["budget", "budget"],
   ["delai_decision", "délai de décision"],
   ["prochaine_etape", "prochaine étape"],
+  ["date_relance", "date de relance"],
 ];
 function infosManquantes(f) {
   if (f.resultat === "Absent") return [];
@@ -518,6 +576,7 @@ $("btn-valider").addEventListener("click", async () => {
     synchroniser();
     return afficher(retour);
   }
+  delete ficheEnCours.suggestions;
   const fiche = {
     ...ficheEnCours,
     ...donnees,

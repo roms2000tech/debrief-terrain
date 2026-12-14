@@ -530,6 +530,7 @@ function appliquerRappel(f) {
 let questionsRestantes = [], questionIndex = 0, questionsTotal = 0;
 
 function lancerQuestions(f) {
+  suiteRelance = null;
   const liste = estRdv(f) ? [...QUESTIONS.filter((q) => !["prochaine_etape", "date_relance"].includes(q.champ)), ...QUESTIONS_RDV] : QUESTIONS;
   questionsRestantes = liste.filter((q) => (q.toujours || !String(f[q.champ] || "").trim()) && !(q.contact && f.resultat === "Absent"));
   questionsTotal = questionsRestantes.length;
@@ -542,7 +543,8 @@ function lancerQuestions(f) {
 function poserQuestion() {
   const q = questionsRestantes[questionIndex];
   if (!q) return finirQuestions();
-  $("q-progression").textContent = `Question ${questionIndex + 1} sur ${questionsTotal} · infos essentielles`;
+  $("q-progression").textContent = `Question ${questionIndex + 1} sur ${questionsTotal} · ${suiteRelance ? "après ta relance" : "infos essentielles"}`;
+  $("q-tout-passer").textContent = suiteRelance ? "Terminer" : "Aller directement à la fiche";
   $("q-titre").textContent = q.titre;
   const ia = (ficheEnCours.suggestions && ficheEnCours.suggestions[q.champ]) || [];
   let options = Array.isArray(q.choix) ? q.choix : q.choix ? q.choix[ficheEnCours.marque] || q.choix["Go EASY"] : [];
@@ -562,12 +564,14 @@ function repondre(valeur, tape = false) {
   const q = questionsRestantes[questionIndex];
   if (q && valeur) ficheEnCours[q.champ] = valeur;
   if (q && valeur && tape) noterTape(q.champ);
+  if (q?.champ === "suite_action") brancherSuite(valeur);
   appliquerRappel(ficheEnCours);
   sauverBrouillon();
   questionIndex++;
   poserQuestion();
 }
 function finirQuestions() {
+  if (suiteRelance) return terminerSuite();
   rendreFormulaire(ficheEnCours);
   afficher("ecran-fiche");
 }
@@ -589,6 +593,75 @@ $("q-form").addEventListener("submit", (e) => {
 });
 $("q-passer").addEventListener("click", () => repondre(""));
 $("q-tout-passer").addEventListener("click", finirQuestions);
+
+// ---------- Bouton « Fait » sur une relance : et maintenant ? ----------
+// Avant de passer la relance en effectuée : la suite (RDV, nouvelle relance, perdu...) et sa date.
+const SUITES = ["Rendez-vous obtenu", "Nouvelle relance", "Devis ou présentation envoyé", "Perdu, pas intéressé", "Rien de plus"];
+let suiteRelance = null;
+
+function lancerSuite(f) {
+  if (!f) return;
+  suiteRelance = { id: f.id, choix: "" };
+  idEdition = null;
+  ficheEnCours = { ...f, suite_action: "", date_rdv: "", heure_rdv: "", rappel_rdv: "" };
+  questionsRestantes = [{ champ: "suite_action", titre: "Relance faite ! Et maintenant ?", choix: SUITES, toujours: true }];
+  questionsTotal = 1;
+  questionIndex = 0;
+  afficher("ecran-questions");
+  poserQuestion();
+}
+
+function brancherSuite(choix) {
+  suiteRelance.choix = choix;
+  const qDate = QUESTIONS.find((q) => q.champ === "date_relance");
+  const suivantes = {
+    "Rendez-vous obtenu": QUESTIONS_RDV,
+    "Nouvelle relance": [{ ...QUESTIONS.find((q) => q.champ === "prochaine_etape"), toujours: true }, { ...qDate, toujours: true }],
+    "Devis ou présentation envoyé": [{ ...qDate, titre: "Quand relancer pour le devis ?", toujours: true }],
+  }[choix] || [];
+  if (choix === "Rendez-vous obtenu") ficheEnCours.resultat = "RDV obtenu";
+  if (choix === "Nouvelle relance" || choix === "Devis ou présentation envoyé") ficheEnCours.date_relance = "";
+  questionsRestantes.push(...suivantes);
+  questionsTotal = questionsRestantes.length;
+}
+
+function terminerSuite() {
+  const f = ficheEnCours;
+  const choix = suiteRelance.choix;
+  const maintenant = new Date().toISOString();
+  const maj = { ...f, modifie_le: maintenant, relance_faite_le: maintenant, a_envoyer: true };
+  delete maj.suite_action;
+  if (choix === "Rendez-vous obtenu") {
+    maj.resultat = "RDV obtenu";
+    maj.interet = "chaud";
+    if (!maj.rappel_rdv && maj.date_rdv) { maj.date_relance = maj.date_rdv; maj.prochaine_etape = `RDV le ${dateFr(maj.date_rdv)}${maj.heure_rdv ? " à " + heureFr(maj.heure_rdv) : ""}`; }
+    maj.relance_faite = !maj.date_relance;
+  } else if (choix === "Nouvelle relance") {
+    maj.resultat = "À rappeler";
+    maj.relance_faite = !maj.date_relance;
+  } else if (choix === "Devis ou présentation envoyé") {
+    maj.resultat = "À rappeler";
+    maj.prochaine_etape = "Relancer pour le devis / la présentation envoyé(e)";
+    maj.relance_faite = !maj.date_relance;
+  } else if (choix === "Perdu, pas intéressé") {
+    maj.resultat = "Pas intéressé";
+    maj.interet = "froid";
+    maj.prochaine_etape = "Perdu";
+    maj.date_relance = "";
+    maj.relance_faite = true;
+  } else {
+    maj.relance_faite = true;
+  }
+  maj.suivi = [...(f.suivi || []), { le: maintenant, action: choix || "Relance faite" }];
+  stock.sauver(stock.fiches().map((x) => (x.id === suiteRelance.id ? maj : x)));
+  suiteRelance = null;
+  ficheEnCours = null;
+  toast(choix === "Perdu, pas intéressé" ? "Passé en perdu" : maj.relance_faite ? "Relance faite" : "Relance faite, prochaine le " + dateFr(maj.date_relance));
+  rendreRelances();
+  majPastille();
+  synchroniser();
+  afficher("ecran-relances");
+}
 
 const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"];
 const BLOCS = [
@@ -1010,10 +1083,7 @@ document.addEventListener("click", async (e) => {
   } else if (t.dataset.agenda) {
     ajouterAgenda(trouver(t.dataset.agenda), t);
   } else if (t.dataset.fait) {
-    stock.sauver(stock.fiches().map((f) => (f.id === t.dataset.fait ? { ...f, relance_faite: true, relance_faite_le: new Date().toISOString(), a_envoyer: true } : f)));
-    rendreRelances();
-    majPastille();
-    synchroniser();
+    lancerSuite(trouver(t.dataset.fait));
   } else if (t.dataset.supprimer) {
     if (confirm("Supprimer cette fiche ? Elle sera aussi retirée du Google Sheet.")) {
       stock.sauver(stock.fiches().filter((f) => f.id !== t.dataset.supprimer));

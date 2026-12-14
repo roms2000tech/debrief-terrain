@@ -121,11 +121,14 @@ export default async function handler(req, res) {
 
   try {
     const client = new Anthropic();
+    // Haiku 5.5 : le moins cher (~0,03 centime par débrief). MODELE_IA dans Vercel pour changer.
+    const modele = process.env.MODELE_IA || "claude-haiku-5-5";
+    // Repli serveur en cas de refus : pas disponible sur Haiku
+    const repli = modele.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
     const reponse = await client.beta.messages.parse({
-      model: process.env.MODELE_IA || "claude-sonnet-5-5", // ~2x moins cher qu'Opus 5.5
+      model: modele,
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default", // si le modèle refuse, l'API relance sur un autre modèle
+      ...repli,
       system: SYSTEM,
       output_config: { effort: "low", format: betaZodOutputFormat(Fiche) },
       messages: [{ role: "user", content: contenu }],

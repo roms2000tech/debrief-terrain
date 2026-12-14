@@ -66,6 +66,7 @@ Règles :
 - N'invente rien. Si une information n'est pas dans le débrief ni sur la photo, laisse le champ vide ("") ou "inconnu" pour l'intérêt.
 - Corrige les erreurs évidentes de transcription (noms de villes, nombres dictés en lettres, numéros de téléphone).
 - Numéro de téléphone au format français 06 12 34 56 78.
+- Carte de visite en photo : recopie exactement le nom de l'entreprise, le nom et la fonction de la personne, le téléphone, l'email et l'adresse. Une photo seule, sans débrief, suffit à remplir ces champs (résultat "Non précisé" si rien n'est dit sur la visite).
 - date_rdv / heure_rdv : uniquement si un rendez-vous a été pris (convertis "jeudi 14 h" en date et heure). Dans ce cas, date_relance = veille du rendez-vous (confirmation).
 - date_relance : convertis les expressions relatives ("jeudi prochain", "dans 15 jours", "début du mois") en date AAAA-MM-JJ à partir de la date du jour fournie. Si aucune relance n'est évoquée mais que l'intérêt est tiède ou chaud, propose J+7. Sinon laisse vide.
 - resultat : "Absent" si personne n'a été rencontré, "RDV obtenu" si un rendez-vous ferme est fixé.

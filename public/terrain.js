@@ -1,0 +1,309 @@
+// ---------- Terrain : position, adresse auto, tournée, mode rue ----------
+// Chargé après app.js (mêmes variables globales).
+
+// Position GPS du téléphone (null si refusée ou indisponible)
+function positionActuelle(delai = 6000) {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const pos = { lat: p.coords.latitude, lon: p.coords.longitude, precision: Math.round(p.coords.accuracy) };
+        localStorage.setItem("derniere-position", JSON.stringify(pos));
+        ok(pos);
+      },
+      () => ok(null),
+      { enableHighAccuracy: true, timeout: delai, maximumAge: 60000 }
+    );
+  });
+}
+const dernierePosition = () => { try { return JSON.parse(localStorage.getItem("derniere-position") || "null"); } catch { return null; } };
+
+async function lireJson(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("géo " + r.status);
+  return r.json();
+}
+
+// Adresse officielle (Base Adresse Nationale) à partir d'une position
+async function adresseDepuisPosition(lat, lon) {
+  const d = await lireJson(`https://api-adresse.data.gouv.fr/reverse/?lon=${lon}&lat=${lat}&limit=1`);
+  return d.features?.[0]?.properties?.label || "";
+}
+// Coordonnées d'une adresse tapée ou dictée
+async function coordsDepuisAdresse(adresse) {
+  const d = await lireJson("https://api-adresse.data.gouv.fr/search/?limit=1&q=" + encodeURIComponent(adresse));
+  const g = d.features?.[0];
+  return g && g.properties.score > 0.4 ? { lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0] } : null;
+}
+// Commerce cherché par son nom dans OpenStreetMap, autour de la dernière position connue (20 km)
+async function chercherParNom(nom, autour) {
+  if (!autour) return null;
+  const dl = 0.2, dlon = 0.28;
+  const box = [autour.lon - dlon, autour.lat + dl, autour.lon + dlon, autour.lat - dl].join(",");
+  const d = await lireJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=fr&bounded=1&viewbox=${box}&q=` + encodeURIComponent(nom));
+  const x = d[0];
+  if (!x) return null;
+  return { adresse: x.display_name.split(",").slice(0, 4).join(",").trim(), lat: +x.lat, lon: +x.lon };
+}
+
+// Complète l'adresse et les coordonnées d'une fiche. Ne bloque jamais : en cas d'échec, rien n'est rempli.
+async function localiser(f, pos) {
+  try {
+    if (pos && f.lat == null) { f.lat = pos.lat; f.lon = pos.lon; }
+    if (!String(f.adresse || "").trim()) {
+      if (f.lat != null) {
+        const a = await adresseDepuisPosition(f.lat, f.lon);
+        if (a) { f.adresse = a; f.adresse_auto = "position"; }
+      }
+      if (!f.adresse && f.etablissement) {
+        const r = await chercherParNom(f.etablissement, dernierePosition());
+        if (r) { f.adresse = r.adresse; f.lat = r.lat; f.lon = r.lon; f.adresse_auto = "nom"; }
+      }
+    } else if (f.lat == null) {
+      const c = await coordsDepuisAdresse(f.adresse);
+      if (c) Object.assign(f, c);
+    }
+  } catch {
+    // pas de réseau ou service indisponible : on laisse tel quel
+  }
+  return f;
+}
+
+// Coordonnées manquantes des fiches (adresse saisie à la main) : calculées une fois puis gardées
+async function coordonnees(fiches) {
+  let change = false;
+  for (const f of fiches) {
+    if (f.lat != null || !String(f.adresse || "").trim()) continue;
+    try {
+      const c = await coordsDepuisAdresse(f.adresse);
+      if (c) { Object.assign(f, c); change = true; }
+    } catch { break; }
+  }
+  if (change) {
+    const parId = Object.fromEntries(fiches.map((f) => [f.id, f]));
+    stock.sauver(stock.fiches().map((x) => (parId[x.id] && parId[x.id].lat != null && x.lat == null ? { ...x, lat: parId[x.id].lat, lon: parId[x.id].lon, a_envoyer: true } : x)));
+  }
+  return fiches;
+}
+
+// Distance en mètres entre deux points
+function distance(a, b) {
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const distanceFr = (m) => (m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km");
+
+// Ordre de passage le plus court : plus proche voisin, puis amélioration 2-opt
+function ordonner(depart, points) {
+  const reste = [...points], ordre = [];
+  let ici = depart || reste[0];
+  while (reste.length) {
+    let i = 0;
+    reste.forEach((p, k) => { if (distance(ici, p) < distance(ici, reste[i])) i = k; });
+    ici = reste.splice(i, 1)[0];
+    ordre.push(ici);
+  }
+  const total = (o) => o.reduce((s, p, k) => s + distance(k ? o[k - 1] : depart || o[0], p), 0);
+  let mieux = true;
+  while (mieux) {
+    mieux = false;
+    for (let i = 0; i < ordre.length - 1; i++) {
+      for (let j = i + 1; j < ordre.length; j++) {
+        const essai = [...ordre.slice(0, i), ...ordre.slice(i, j + 1).reverse(), ...ordre.slice(j + 1)];
+        if (total(essai) + 1 < total(ordre)) { ordre.splice(0, ordre.length, ...essai); mieux = true; }
+      }
+    }
+  }
+  return ordre;
+}
+
+// Lien Google Maps : itinéraire depuis ma position, dans l'ordre (9 étapes max entre départ et arrivée)
+function lienGoogleMaps(etapes) {
+  const pt = (f) => `${f.lat},${f.lon}`;
+  const liste = etapes.slice(0, 10);
+  const p = new URLSearchParams({ api: "1", destination: pt(liste[liste.length - 1]), travelmode: "driving" });
+  if (liste.length > 1) p.set("waypoints", liste.slice(0, -1).map(pt).join("|"));
+  return "https://www.google.com/maps/dir/?" + p.toString();
+}
+
+// ---------- Tournée des relances du jour ----------
+let carteTournee = null;
+let retiresTournee = new Set();
+
+async function ouvrirTournee() {
+  afficher("ecran-tournee");
+  $("tournee-info").textContent = "Je calcule ta tournée...";
+  $("tournee-liste").innerHTML = "";
+  const auj = aujourdhui();
+  const dues = relancesOuvertes().filter((f) => f.date_relance <= auj);
+  const [pos] = await Promise.all([positionActuelle(), coordonnees(dues)]);
+  const avecLieu = dues.filter((f) => f.lat != null && !retiresTournee.has(f.id));
+  const sansLieu = dues.filter((f) => f.lat == null);
+  const ordre = ordonner(pos, avecLieu);
+  let km = 0;
+  ordre.forEach((f, k) => { km += distance(k ? ordre[k - 1] : pos || ordre[0], f); });
+  $("tournee-info").textContent = ordre.length
+    ? `${ordre.length} arrêt${ordre.length > 1 ? "s" : ""} · environ ${distanceFr(km)} à vol d'oiseau${pos ? " depuis ta position" : ""}${ordre.length > 10 ? " · Google Maps prend les 10 premiers" : ""}`
+    : "Aucune relance du jour avec une adresse.";
+  $("btn-google-maps").hidden = !ordre.length;
+  $("btn-google-maps").onclick = () => window.open(lienGoogleMaps(ordre), "_blank");
+  $("tournee-liste").innerHTML = ordre.map((f, k) => `<div class="carte arret">
+      <span class="num-arret">${k + 1}</span>
+      <div class="arret-texte"><h3>${echapper(f.etablissement || "Sans nom")}</h3>
+      <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.adresse || "")}</div>
+      <div class="meta">${echapper(f.prochaine_etape || "")}</div></div>
+      <button class="btn lien petit-btn" data-retirer-arret="${f.id}">Retirer</button>
+    </div>`).join("")
+    + (sansLieu.length ? `<p class="petit">Sans adresse, donc pas sur la carte : ${sansLieu.map((f) => echapper(f.etablissement || "Sans nom")).join(", ")}.</p>` : "")
+    + (retiresTournee.size ? `<button class="btn lien" id="btn-remettre-arrets">Remettre les arrêts retirés</button>` : "");
+  dessinerCarte(pos, ordre);
+}
+
+function dessinerCarte(pos, ordre) {
+  if (!window.L) { $("carte").hidden = true; return; }
+  $("carte").hidden = false;
+  if (!carteTournee) {
+    carteTournee = L.map("carte", { zoomControl: false, attributionControl: true });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(carteTournee);
+  }
+  carteTournee.eachLayer((c) => { if (!(c instanceof L.TileLayer)) carteTournee.removeLayer(c); });
+  const points = [];
+  if (pos) { L.circleMarker([pos.lat, pos.lon], { radius: 8, color: "#6fa8ff", fillOpacity: 0.9 }).addTo(carteTournee); points.push([pos.lat, pos.lon]); }
+  ordre.forEach((f, k) => {
+    L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "marqueur", html: String(k + 1), iconSize: [28, 28] }) }).addTo(carteTournee);
+    points.push([f.lat, f.lon]);
+  });
+  if (points.length > 1) L.polyline(points, { color: "#f0be22", weight: 3, dashArray: "6 6" }).addTo(carteTournee);
+  setTimeout(() => {
+    carteTournee.invalidateSize();
+    if (points.length) carteTournee.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
+    else carteTournee.setView([43.61, 3.88], 12);
+  }, 50);
+}
+
+// ---------- Mode rue ----------
+let suiviPosition = null;
+
+function ouvrirRue() {
+  afficher("ecran-rue");
+  $("rue-nom").value = "";
+  majAutour();
+  if (navigator.geolocation && suiviPosition == null) {
+    suiviPosition = navigator.geolocation.watchPosition((p) => {
+      const pos = { lat: p.coords.latitude, lon: p.coords.longitude, precision: Math.round(p.coords.accuracy) };
+      localStorage.setItem("derniere-position", JSON.stringify(pos));
+      if ($("ecran-rue").classList.contains("actif")) rendreAutour(pos);
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 15000 });
+  }
+}
+function quitterRue() {
+  if (suiviPosition != null) navigator.geolocation.clearWatch(suiviPosition);
+  suiviPosition = null;
+}
+
+async function majAutour() {
+  $("autour-info").textContent = "Je cherche ta position...";
+  const pos = await positionActuelle();
+  await coordonnees(stock.fiches());
+  rendreAutour(pos);
+}
+
+// Fiches à moins de 500 m, avec un résumé pour préparer la visite
+function rendreAutour(pos) {
+  if (!pos) {
+    $("autour-info").textContent = "Position indisponible : autorise la localisation pour voir les prospects autour de toi.";
+    $("autour-liste").innerHTML = "";
+    return;
+  }
+  const proches = stock.fiches()
+    .filter((f) => f.lat != null)
+    .map((f) => ({ f, d: distance(pos, f) }))
+    .filter((x) => x.d <= 500)
+    .sort((a, b) => a.d - b.d);
+  $("autour-info").textContent = proches.length
+    ? `${proches.length} prospect${proches.length > 1 ? "s" : ""} à moins de 500 m`
+    : "Aucun prospect connu à moins de 500 m.";
+  $("autour-liste").innerHTML = proches.map(({ f, d }) => carteResume(f, d)).join("");
+}
+
+function carteResume(f, d) {
+  const dernier = f.modifie_le || f.cree_le;
+  const lignes = [
+    ["Dernier passage", dernier ? new Date(dernier).toLocaleDateString("fr-FR") + (f.resultat ? " · " + f.resultat : "") : ""],
+    ["Contact", [f.decideur, f.role].filter(Boolean).join(", ") + (f.est_decideur === "oui" ? " (décideur)" : f.autre_decideur ? " · décide : " + f.autre_decideur : "")],
+    ["Besoin", f.besoin],
+    ["Objection", f.objection],
+    ["Fournisseur actuel", f.fournisseur_actuel],
+    ["Prochaine étape", f.prochaine_etape + (f.date_relance && !f.relance_faite ? " (" + dateFr(f.date_relance) + ")" : "")],
+    ["Résumé", f.resume],
+  ].filter(([, v]) => String(v || "").trim());
+  const tel = String(f.telephone || "").replace(/[^\d+]/g, "");
+  return `<div class="carte resume">
+    <div class="ligne-resume"><h3>${echapper(f.etablissement || "Sans nom")}</h3><span class="distance">${distanceFr(d)}</span></div>
+    <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}<span class="interet-${echapper(f.interet)}">${echapper(f.interet || "")}</span> · ${echapper(f.adresse || "")}</div>
+    <dl>${lignes.map(([k, v]) => `<dt>${k}</dt><dd>${echapper(v)}</dd>`).join("")}</dl>
+    <div class="actions">${tel ? `<a href="tel:${tel}">Appeler</a>` : ""}<a href="https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}" target="_blank" rel="noopener">Y aller</a><button data-modifier="${f.id}">Ouvrir la fiche</button></div>
+  </div>`;
+}
+
+// Visite éclair : Absent ou Pas intéressé, sans IA (gratuit). Adresse prise sur la position.
+async function visiteEclair(resultat, btn) {
+  const fin = boutonEnCours(btn, "Enregistrement...");
+  try {
+    const nom = $("rue-nom").value.trim();
+    const pos = await positionActuelle(5000);
+    const maintenant = new Date().toISOString();
+    const base = { marque: marqueActive(), etablissement: nom };
+    // Même nom qu'une fiche existante de la marque : on met à jour celle-ci
+    const existante = nom ? trouverDoublon(base) : null;
+    const absent = resultat === "Absent";
+    if (existante) {
+      const maj = {
+        ...existante,
+        resultat: absent ? existante.resultat || "Absent" : "Pas intéressé",
+        interet: absent ? existante.interet : "froid",
+        prochaine_etape: absent ? "Repasser" : "Perdu",
+        date_relance: absent ? existante.date_relance : "",
+        relance_faite: absent ? existante.relance_faite : true,
+        suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé" }],
+        modifie_le: maintenant,
+        a_envoyer: true,
+      };
+      stock.sauver(stock.fiches().map((x) => (x.id === existante.id ? maj : x)));
+      toast(`${existante.etablissement || "Fiche"} mise à jour : ${absent ? "absent" : "pas intéressé"}`);
+    } else {
+      const f = {
+        id: nouvelId(), cree_le: maintenant, marque: base.marque, etablissement: nom, resultat,
+        interet: absent ? "inconnu" : "froid", prochaine_etape: absent ? "Repasser" : "Perdu",
+        resume: absent ? "Passé, personne sur place." : "Pas intéressé.", relance_faite: !absent, a_envoyer: true,
+        visite_eclair: true,
+      };
+      await localiser(f, pos);
+      stock.sauver([f, ...stock.fiches()]);
+      toast(`${absent ? "Absent" : "Pas intéressé"} noté${f.adresse ? " · " + f.adresse : ""}`);
+    }
+    $("rue-nom").value = "";
+    majPastille();
+    synchroniser();
+    rendreAutour(pos);
+  } finally {
+    fin();
+  }
+}
+
+// ---------- Branchements ----------
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a");
+  if (!t) return;
+  if (t.id === "btn-tournee") ouvrirTournee();
+  else if (t.id === "btn-mode-rue") ouvrirRue();
+  else if (t.id === "btn-rue-debrief") { quitterRue(); afficher("ecran-debrief"); }
+  else if (t.id === "btn-autour") majAutour();
+  else if (t.dataset.eclair) visiteEclair(t.dataset.eclair, t);
+  else if (t.dataset.retirerArret) { retiresTournee.add(t.dataset.retirerArret); ouvrirTournee(); }
+  else if (t.id === "btn-remettre-arrets") { retiresTournee = new Set(); ouvrirTournee(); }
+  else if (t.id === "btn-tournee-retour") afficher("ecran-relances");
+});
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", quitterRue));

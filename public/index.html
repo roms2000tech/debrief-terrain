@@ -14,6 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
 </head>
 <body>
   <div class="ciel" aria-hidden="true"></div>
@@ -45,6 +47,7 @@
         <button type="button" data-marque="Go EASY">Go EASY</button>
         <button type="button" data-marque="Flashbacks">Flashbacks</button>
       </div>
+      <button id="btn-mode-rue" class="btn secondaire rue-lien"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>Mode rue : visite éclair et prospects autour de moi</button>
       <div id="file-attente" class="bandeau" hidden></div>
       <div id="bandeau-brouillons" class="bandeau" hidden></div>
       <button id="btn-micro" class="micro" aria-label="Dicter le débrief">
@@ -57,7 +60,7 @@
       <div class="ligne">
         <label class="btn secondaire">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-          Photo (carte, devanture)
+          Photo (carte de visite, devanture)
           <input id="photo" type="file" accept="image/*" capture="environment" hidden>
         </label>
         <button id="btn-suppr-photo" class="btn lien" hidden>Retirer la photo</button>
@@ -99,9 +102,35 @@
         <button type="button" data-filtre="Go EASY">Go EASY</button>
         <button type="button" data-filtre="Flashbacks">Flashbacks</button>
       </div>
+      <button id="btn-tournee" class="btn principal">Tournée du jour sur la carte</button>
       <div id="liste-relances"></div>
       <h2>À venir</h2>
       <div id="liste-avenir"></div>
+    </section>
+
+    <!-- 3 bis. Tournée du jour -->
+    <section id="ecran-tournee" class="ecran">
+      <h2 class="titre-ecran">Tournée <span class="or">du jour</span></h2>
+      <p id="tournee-info" class="aide"></p>
+      <div id="carte" class="carte-tournee"></div>
+      <button id="btn-google-maps" class="btn principal" hidden>Ouvrir l'itinéraire dans Google Maps</button>
+      <div id="tournee-liste"></div>
+      <button id="btn-tournee-retour" class="btn lien">Retour aux relances</button>
+    </section>
+
+    <!-- 1 ter. Mode rue -->
+    <section id="ecran-rue" class="ecran">
+      <h2 class="titre-ecran">Mode <span class="or">rue</span></h2>
+      <p class="aide">Visite éclair sans IA (gratuit). L'adresse est prise sur ta position.</p>
+      <input id="rue-nom" placeholder="Nom du commerce (facultatif)" autocomplete="off">
+      <div class="eclair">
+        <button class="btn secondaire" data-eclair="Absent">Absent</button>
+        <button class="btn secondaire" data-eclair="Pas intéressé">Pas intéressé</button>
+      </div>
+      <button id="btn-rue-debrief" class="btn principal">Débrief complet au micro</button>
+      <div class="ligne"><h2>Autour de moi</h2><button id="btn-autour" class="btn lien petit-btn">Actualiser</button></div>
+      <p id="autour-info" class="petit"></p>
+      <div id="autour-liste"></div>
     </section>
 
     <!-- 4. Historique -->
@@ -117,6 +146,7 @@
       <div id="stats"></div>
       <div id="zone-brouillons"></div>
       <h2>Historique <span class="nom-filtre or"></span></h2>
+      <input id="recherche" type="search" placeholder="Rechercher : nom, ville, activité, contact, téléphone" autocomplete="off" class="recherche">
       <div id="liste-fiches"></div>
       <button id="btn-vider" class="btn lien danger">Vider l'historique</button>
     </section>
@@ -149,5 +179,6 @@
   </nav>
 
   <script src="/app.js"></script>
+  <script src="/terrain.js"></script>
 </body>
 </html>

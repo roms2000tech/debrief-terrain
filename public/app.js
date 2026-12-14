@@ -317,6 +317,8 @@ $("btn-analyser").addEventListener("click", async () => {
   if (!texte && !photoData && !audios.length) { toast("Dicte ou tape ton débrief d'abord"); return; }
 
   const finChargement = boutonEnCours($("btn-analyser"), "La fiche se remplit...");
+  // Position prise tout de suite (on est devant la porte) : sert à trouver l'adresse
+  const posDebrief = typeof positionActuelle === "function" ? positionActuelle() : Promise.resolve(null);
   $("etat-analyse").textContent = "";
   try {
     if (!navigator.onLine) throw new Error("hors réseau");
@@ -337,6 +339,14 @@ $("btn-analyser").addEventListener("click", async () => {
     // Enregistrée tout de suite en brouillon : rien n'est perdu si l'appli se ferme
     sauverBrouillon();
     viderDebrief();
+    // Adresse automatique (position, sinon nom du commerce), sans faire attendre
+    const fiche = ficheEnCours;
+    posDebrief.then((pos) => localiser(fiche, pos)).then(() => {
+      if (fiche !== ficheEnCours) return;
+      sauverBrouillon();
+      const champ = document.querySelector('#form-fiche [name="adresse"]');
+      if (champ && !champ.value && fiche.adresse) champ.value = fiche.adresse;
+    });
     lancerQuestions(ficheEnCours);
   } catch (err) {
     if (err.serveur) {
@@ -765,6 +775,8 @@ async function validerFiche() {
     const fiches = stock.fiches().map((f) => {
       if (f.id !== idEdition) return f;
       const maj = { ...f, ...donnees, modifie_le: new Date().toISOString(), a_verifier: false, a_envoyer: true };
+      // Adresse changée à la main : les coordonnées seront recalculées
+      if (donnees.adresse !== undefined && donnees.adresse !== f.adresse) { delete maj.lat; delete maj.lon; delete maj.adresse_auto; }
       // Nouvelle date de relance : la relance redevient à faire
       if (donnees.date_relance !== f.date_relance) maj.relance_faite = false;
       return maj;
@@ -1099,9 +1111,21 @@ document.addEventListener("click", async (e) => {
 });
 
 // ---------- Historique + CSV ----------
+// Recherche dans l'historique (sans accents ni majuscules)
+const sansAccent = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function correspond(f, q) {
+  if (!q) return true;
+  const texte = sansAccent([f.etablissement, f.adresse, f.activite, f.decideur, f.role, f.telephone, f.email, f.besoin, f.resume, f.prochaine_etape].join(" "));
+  const tel = String(f.telephone || "").replace(/\D/g, "");
+  return sansAccent(q).split(/\s+/).filter(Boolean).every((mot) => texte.includes(mot) || (/^\d+$/.test(mot) && tel.includes(mot)));
+}
+$("recherche").addEventListener("input", () => rendreFiches());
+
 function rendreFiches() {
-  const fiches = stock.fiches().filter(duFiltre);
-  const doublons = new Set(fiches.filter((f) => fiches.some((x) => x.id !== f.id && memeProspect(x, f))).map((f) => f.id));
+  const q = $("recherche").value.trim();
+  const toutes = stock.fiches().filter(duFiltre);
+  const fiches = toutes.filter((f) => correspond(f, q));
+  const doublons = new Set(toutes.filter((f) => toutes.some((x) => x.id !== f.id && memeProspect(x, f))).map((f) => f.id));
   $("liste-fiches").innerHTML = fiches.length
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
@@ -1113,7 +1137,7 @@ function rendreFiches() {
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}
         <div class="actions" style="margin-top:6px"><button data-supprimer="${f.id}">Supprimer</button></div>
       </div>`).join("")
-    : `<p class="vide">Aucune fiche pour l'instant.</p>`;
+    : `<p class="vide">${q ? "Aucune fiche ne correspond à « " + echapper(q) + " »." : "Aucune fiche pour l'instant."}</p>`;
   rendreStats();
 }
 

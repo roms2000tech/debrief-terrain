@@ -349,10 +349,9 @@ function listerNotion() {
 // Le bouton « Ajouter à l'agenda » crée un événement à 9 h le jour de la relance.
 // Si la date change, l'événement est déplacé ; si la relance est faite ou la fiche supprimée, il est retiré.
 // Première fois : choisis "autoriserAgenda" dans la liste en haut, clique sur Exécuter, autorise.
-const AGENDA = "romain.julier@gmail.com";
-
+// L'agenda utilisé est celui du compte Google propriétaire de ce script.
 function agenda() {
-  return CalendarApp.getCalendarById(AGENDA) || CalendarApp.getDefaultCalendar();
+  return CalendarApp.getDefaultCalendar();
 }
 
 function autoriserAgenda() {

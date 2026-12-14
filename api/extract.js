@@ -45,6 +45,8 @@ export const Fiche = z.object({
   interet: z.enum(["froid", "tiède", "chaud", "inconnu"]),
   prochaine_etape: z.string().describe("Ce qui a été convenu pour la suite"),
   date_relance: z.string().describe("Date de relance au format AAAA-MM-JJ, ou chaîne vide"),
+  date_rdv: z.string().describe("Si un rendez-vous a été obtenu : sa date AAAA-MM-JJ, sinon chaîne vide"),
+  heure_rdv: z.string().describe("Heure du rendez-vous HH:MM si dite, sinon chaîne vide"),
   brouillon_relance: z.string().describe("Message court de relance SMS si on a le téléphone, sinon email, vouvoiement, prêt à envoyer"),
   resume: z.string().describe("Résumé de la visite en une ou deux phrases"),
   // Propositions pour les questions à choix posées au commercial quand une info essentielle manque
@@ -64,6 +66,7 @@ Règles :
 - N'invente rien. Si une information n'est pas dans le débrief ni sur la photo, laisse le champ vide ("") ou "inconnu" pour l'intérêt.
 - Corrige les erreurs évidentes de transcription (noms de villes, nombres dictés en lettres, numéros de téléphone).
 - Numéro de téléphone au format français 06 12 34 56 78.
+- date_rdv / heure_rdv : uniquement si un rendez-vous a été pris (convertis "jeudi 14 h" en date et heure). Dans ce cas, date_relance = veille du rendez-vous (confirmation).
 - date_relance : convertis les expressions relatives ("jeudi prochain", "dans 15 jours", "début du mois") en date AAAA-MM-JJ à partir de la date du jour fournie. Si aucune relance n'est évoquée mais que l'intérêt est tiède ou chaud, propose J+7. Sinon laisse vide.
 - resultat : "Absent" si personne n'a été rencontré, "RDV obtenu" si un rendez-vous ferme est fixé.
 - est_decideur : "oui" seulement si le débrief le dit ou le laisse clairement entendre (gérant, patron, propriétaire).
@@ -85,7 +88,7 @@ function ficheDemo(texte) {
     budget: "", delai_decision: "Avant mars",
     offre: "Abonnement logiciel de caisse", objection: "Trouve ça cher, veut en parler à son associé",
     reponse_objection: "Proposé un mois d'essai", signaux_achat: "A demandé si la formation était incluse",
-    interet: "tiède", prochaine_etape: "Rappeler après discussion avec l'associé", date_relance: dans7j,
+    interet: "tiède", prochaine_etape: "Rappeler après discussion avec l'associé", date_relance: dans7j, date_rdv: "", heure_rdv: "",
     brouillon_relance: "Bonjour Madame Martin, merci pour votre accueil. Avez-vous pu en parler avec Paul ? Je peux repasser mardi après-midi pour vous montrer la caisse.",
     suggestions: { etablissement: [], activite: [], decideur: [], role: [], besoin: [], prochaine_etape: [] },
     resume: "MODE DÉMO, aucune IA appelée. Texte reçu : " + (texte || "(vide)").slice(0, 120),

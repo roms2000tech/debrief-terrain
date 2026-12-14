@@ -23,12 +23,23 @@ const stock = {
 };
 
 // ---------- Code d'accès ----------
-// Le code est demandé à chaque ouverture de l'appli, et après 5 minutes en arrière-plan.
-// Il reste seulement en mémoire. Le téléphone garde juste son empreinte (SHA-256)
-// pour pouvoir déverrouiller sans réseau.
+// Session de 10 minutes : tant que l'appli sert, elle reste ouverte (même après un rafraîchissement).
+// Après 10 minutes sans utilisation, le code est redemandé.
+// Le téléphone garde aussi l'empreinte (SHA-256) du code pour déverrouiller sans réseau.
 let codeSession = "";
 const codeAcces = () => codeSession;
-const VEILLE_MAX = 5 * 60 * 1000;
+const SESSION_MAX = 10 * 60 * 1000;
+const session = {
+  lire: () => { try { const s = JSON.parse(localStorage.getItem("session") || "null"); return s && s.expire > Date.now() ? s : null; } catch { return null; } },
+  prolonger: () => { if (codeSession) localStorage.setItem("session", JSON.stringify({ code: codeSession, expire: Date.now() + SESSION_MAX })); },
+  fermer: () => localStorage.removeItem("session"),
+};
+let derniereActivite = 0;
+["click", "input", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, () => {
+  if (!codeSession || Date.now() - derniereActivite < 15000) return;
+  derniereActivite = Date.now();
+  session.prolonger();
+}, { passive: true, capture: true }));
 
 async function empreinte(code) {
   const octets = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("debrief-terrain:" + code));
@@ -37,6 +48,7 @@ async function empreinte(code) {
 
 function verrouiller(message = "", oublier = false) {
   codeSession = "";
+  session.fermer();
   if (oublier) localStorage.removeItem("code-empreinte");
   $("verrou").hidden = false;
   $("verrou-info").textContent = message;
@@ -64,15 +76,16 @@ $("form-verrou").addEventListener("submit", async (e) => {
     if ((await empreinte(code)) !== connue) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
   }
   codeSession = code;
+  session.prolonger();
   $("verrou").hidden = true;
   miseAJour();
 });
 
-let cacheLe = 0;
+// Retour sur l'appli : on vérifie que la session n'a pas expiré
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") cacheLe = Date.now();
-  else if (codeSession && cacheLe && Date.now() - cacheLe > VEILLE_MAX) verrouiller();
+  if (document.visibilityState === "visible" && codeSession && !session.lire()) verrouiller();
 });
+setInterval(() => { if (codeSession && !session.lire()) verrouiller(); }, 30000);
 
 // Appel au serveur avec le code. Erreur sans "serveur" = pas de réseau.
 async function api(chemin, corps) {
@@ -477,14 +490,48 @@ const QUESTIONS = [
   { champ: "role", titre: "Quelle est sa fonction ?", choix: ["Gérant(e)", "Propriétaire", "Directeur / Directrice", "Responsable", "Associé(e)", "Salarié(e)"], contact: true },
   { champ: "telephone", titre: "Son numéro de téléphone ?", saisie: "tel", contact: true },
   { champ: "email", titre: "Son adresse email ?", saisie: "email", contact: true },
-  { champ: "besoin", titre: "Quel problème a-t-il exprimé ?", choix: { "Go EASY": ["Peu visible sur Google", "Pas de site ou site vieillot", "Pas assez d'avis clients", "Pas de photos ou vidéos de qualité", "Pas le temps de gérer sa com"], "Flashbacks": ["Fidéliser ses clients", "Trouver un cadeau original", "Se démarquer de la concurrence", "Créer un souvenir marquant"] }, contact: true },
+  { champ: "besoin", titre: "Quels problèmes a-t-il exprimés ?", multiple: true, choix: { "Go EASY": ["Peu visible sur Google", "Pas de site ou site vieillot", "Pas assez d'avis clients", "Pas de photos ou vidéos de qualité", "Pas le temps de gérer sa com"], "Flashbacks": ["Fidéliser ses clients", "Trouver un cadeau original", "Se démarquer de la concurrence", "Créer un souvenir marquant"] }, contact: true },
   { champ: "prochaine_etape", titre: "Quelle est la suite ?", choix: ["Rappeler", "Repasser sur place", "Caler un rendez-vous", "Envoyer un devis", "Envoyer une présentation par email", "Faire un audit gratuit"] },
   { champ: "date_relance", titre: "Quand le relancer ?", saisie: "date", choix: [["Demain", 1], ["Dans 3 jours", 3], ["Dans 1 semaine", 7], ["Dans 2 semaines", 14], ["Dans 1 mois", 30]] },
 ];
+// Rendez-vous obtenu : questions sur le RDV et sa confirmation à la place de la relance
+const RAPPELS = ["SMS la veille", "Mail la veille", "SMS le matin même", "Mail 2 jours avant", "Pas de rappel"];
+const QUESTIONS_RDV = [
+  { champ: "date_rdv", titre: "C'est quand, le rendez-vous ?", saisie: "date", choix: [["Demain", 1], ["Après-demain", 2], ["Dans 3 jours", 3], ["Dans 1 semaine", 7], ["Dans 2 semaines", 14]] },
+  { champ: "heure_rdv", titre: "À quelle heure ?", saisie: "time", choix: ["09:00", "10:00", "11:00", "14:00", "15:00", "17:00"] },
+  { champ: "rappel_rdv", titre: "Comment confirmer le rendez-vous ?", choix: RAPPELS, toujours: true },
+];
+const estRdv = (f) => f.resultat === "RDV obtenu";
+const heureFr = (h) => (h ? h.replace(":", " h ").replace(/ 00$/, "") : "");
+
+// Calcule la date et le message de confirmation à partir du rappel choisi
+function appliquerRappel(f) {
+  if (!estRdv(f) || !f.date_rdv || !f.rappel_rdv) return;
+  const quand = `${dateFr(f.date_rdv)}${f.heure_rdv ? " à " + heureFr(f.heure_rdv) : ""}`;
+  if (f.rappel_rdv === "Pas de rappel") {
+    f.date_relance = f.date_rdv;
+    f.prochaine_etape = `RDV le ${quand}`;
+    return;
+  }
+  const avant = /2 jours/.test(f.rappel_rdv) ? 2 : /veille/.test(f.rappel_rdv) ? 1 : 0;
+  const d = new Date(f.date_rdv + "T12:00:00");
+  d.setDate(d.getDate() - avant);
+  f.date_relance = d.toLocaleDateString("sv-SE");
+  const sms = /SMS/.test(f.rappel_rdv);
+  f.prochaine_etape = `${sms ? "SMS" : "Mail"} de confirmation avant le RDV du ${quand}`;
+  const moi = stock.reglage("prenom") || "";
+  const qui = f.decideur ? " " + f.decideur : "";
+  const jour = avant === 0 ? "d'aujourd'hui" : avant === 1 ? "de demain" : "du " + dateFr(f.date_rdv);
+  f.brouillon_relance = sms
+    ? `Bonjour${qui}, c'est ${moi || "moi"}${f.marque ? " de " + f.marque : ""}. Je vous confirme notre rendez-vous ${jour}${f.heure_rdv ? " à " + heureFr(f.heure_rdv) : ""}. À très vite !`
+    : `Bonjour${qui},\n\nSuite à mon passage, je vous confirme notre rendez-vous du ${quand}.\nN'hésitez pas à me contacter si besoin.\n\nBien cordialement,\n${moi}${f.marque ? "\n" + f.marque : ""}`;
+}
+
 let questionsRestantes = [], questionIndex = 0, questionsTotal = 0;
 
 function lancerQuestions(f) {
-  questionsRestantes = QUESTIONS.filter((q) => !String(f[q.champ] || "").trim() && !(q.contact && f.resultat === "Absent"));
+  const liste = estRdv(f) ? [...QUESTIONS.filter((q) => !["prochaine_etape", "date_relance"].includes(q.champ)), ...QUESTIONS_RDV] : QUESTIONS;
+  questionsRestantes = liste.filter((q) => (q.toujours || !String(f[q.champ] || "").trim()) && !(q.contact && f.resultat === "Absent"));
   questionsTotal = questionsRestantes.length;
   questionIndex = 0;
   if (!questionsTotal) return finirQuestions();
@@ -499,8 +546,9 @@ function poserQuestion() {
   $("q-titre").textContent = q.titre;
   const ia = (ficheEnCours.suggestions && ficheEnCours.suggestions[q.champ]) || [];
   let options = Array.isArray(q.choix) ? q.choix : q.choix ? q.choix[ficheEnCours.marque] || q.choix["Go EASY"] : [];
-  if (q.champ !== "date_relance") options = [...new Set([...ia, ...options])].slice(0, 6).map((o) => [o, o]);
+  if (q.saisie !== "date") options = [...new Set([...ia, ...options])].slice(0, 6).map((o) => [q.saisie === "time" ? heureFr(o) : o, o]);
   else options = options.map(([lib, n]) => [`${lib} (${dateFr(plusJours(n))})`, plusJours(n)]);
+  if (q.multiple) $("q-progression").textContent += " · plusieurs choix possibles";
   $("q-choix").innerHTML = options.map(([lib, val], i) =>
     `<button type="button" data-reponse="${echapper(val)}"><span class="lettre">${String.fromCharCode(65 + i)}</span>${echapper(lib)}</button>`).join("");
   $("q-saisie").type = q.saisie || "text";
@@ -514,6 +562,7 @@ function repondre(valeur, tape = false) {
   const q = questionsRestantes[questionIndex];
   if (q && valeur) ficheEnCours[q.champ] = valeur;
   if (q && valeur && tape) noterTape(q.champ);
+  appliquerRappel(ficheEnCours);
   sauverBrouillon();
   questionIndex++;
   poserQuestion();
@@ -522,8 +571,22 @@ function finirQuestions() {
   rendreFormulaire(ficheEnCours);
   afficher("ecran-fiche");
 }
-$("q-choix").addEventListener("click", (e) => { const b = e.target.closest("[data-reponse]"); if (b) repondre(b.dataset.reponse); });
-$("q-form").addEventListener("submit", (e) => { e.preventDefault(); repondre($("q-saisie").value.trim(), true); });
+$("q-choix").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-reponse]");
+  if (!b) return;
+  // Choix multiples : on coche, puis Envoyer
+  if (questionsRestantes[questionIndex]?.multiple) return b.classList.toggle("choisi");
+  repondre(b.dataset.reponse);
+});
+$("q-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const tape = $("q-saisie").value.trim();
+  if (questionsRestantes[questionIndex]?.multiple) {
+    const coches = [...document.querySelectorAll("#q-choix .choisi")].map((b) => b.dataset.reponse);
+    return repondre([...coches, tape].filter(Boolean).join(" ; "), !!tape && !coches.length);
+  }
+  repondre(tape, true);
+});
 $("q-passer").addEventListener("click", () => repondre(""));
 $("q-tout-passer").addEventListener("click", finirQuestions);
 
@@ -535,7 +598,7 @@ const BLOCS = [
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
   { titre: "Besoin et qualification", champs: [["besoin", "Problème exprimé", "zone"], ["gain_attendu", "Ce qu'il y gagnerait", "zone"], ["urgence", "Urgence", ["haute", "moyenne", "faible", "inconnue"]], ["budget", "Budget évoqué"], ["delai_decision", "Délai de décision"]] },
   { titre: "Échange", champs: [["offre", "Offre présentée"], ["objection", "Objections", "zone"], ["reponse_objection", "Ta réponse", "zone"], ["signaux_achat", "Signaux d'achat", "zone"]] },
-  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["prochaine_etape", "Prochaine étape"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
+  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["date_rdv", "Date du rendez-vous", "date"], ["heure_rdv", "Heure du rendez-vous", "time"], ["rappel_rdv", "Confirmation du RDV", ["", ...RAPPELS]], ["prochaine_etape", "Prochaine étape"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
 ];
 
 // Infos clés d'une prospection réussie : on signale celles qui manquent
@@ -887,7 +950,6 @@ function majPastille() {
 
 // Google Agenda : via le script Google (événement créé directement, rappel à 9 h).
 // Sans script branché : ouvre Google Agenda avec l'événement prérempli.
-const COMPTE_AGENDA = "romain.julier@gmail.com";
 async function ajouterAgenda(f, btn) {
   const url = stock.reglage("sheets");
   if (url && navigator.onLine) {
@@ -912,7 +974,6 @@ async function ajouterAgenda(f, btn) {
     ctz: "Europe/Paris",
     details: [f.decideur, f.telephone, f.prochaine_etape, "", f.brouillon_relance].filter((x) => x !== undefined).join("\n"),
     location: f.adresse || "",
-    authuser: COMPTE_AGENDA,
   });
   window.open("https://calendar.google.com/calendar/render?" + params, "_blank");
 }
@@ -1099,5 +1160,8 @@ localStorage.removeItem("code-acces"); // ancienne version : le code n'est plus 
 majPastille();
 majFile();
 majBrouillons();
-verrouiller();
+// Session encore valide (moins de 10 min) : pas besoin du code
+const ouverte = session.lire();
+if (ouverte) { codeSession = ouverte.code; session.prolonger(); $("verrou").hidden = true; miseAJour(); }
+else verrouiller();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

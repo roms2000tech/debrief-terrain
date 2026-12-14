@@ -273,6 +273,27 @@ $("btn-suppr-photo").addEventListener("click", () => {
   $("btn-suppr-photo").hidden = true;
 });
 
+// ---------- Bouton en cours (rond qui tourne + bloqué contre le double clic) ----------
+function boutonEnCours(btn, texte) {
+  const avant = btn.innerHTML;
+  btn.disabled = true;
+  btn.classList.add("en-cours");
+  btn.innerHTML = `<span class="charge"></span>${texte}`;
+  return () => { btn.disabled = false; btn.classList.remove("en-cours"); btn.innerHTML = avant; };
+}
+
+// ---------- Téléphone : chiffres seulement, groupés par 2 (06 12 34 56 78) ----------
+function formaterTel(v) {
+  const plus = v.trim().startsWith("+");
+  const chiffres = v.replace(/\D/g, "").slice(0, plus ? 13 : 10);
+  if (plus) return "+" + chiffres;
+  return chiffres.replace(/(\d{2})(?=\d)/g, "$1 ");
+}
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.matches?.('input[type="tel"]')) t.value = formaterTel(t.value);
+}, true);
+
 // ---------- Analyse par l'IA ----------
 let ficheEnCours = null;
 
@@ -282,8 +303,8 @@ $("btn-analyser").addEventListener("click", async () => {
   const audios = audiosGardes();
   if (!texte && !photoData && !audios.length) { toast("Dicte ou tape ton débrief d'abord"); return; }
 
-  $("btn-analyser").disabled = true;
-  $("etat-analyse").textContent = "L'IA remplit la fiche...";
+  const finChargement = boutonEnCours($("btn-analyser"), "La fiche se remplit...");
+  $("etat-analyse").textContent = "";
   try {
     if (!navigator.onLine) throw new Error("hors réseau");
     // Enregistrements gardés hors réseau : on les transcrit maintenant
@@ -320,7 +341,7 @@ $("btn-analyser").addEventListener("click", async () => {
       }
     }
   } finally {
-    $("btn-analyser").disabled = false;
+    finChargement();
   }
 });
 
@@ -483,8 +504,9 @@ function poserQuestion() {
   $("q-choix").innerHTML = options.map(([lib, val], i) =>
     `<button type="button" data-reponse="${echapper(val)}"><span class="lettre">${String.fromCharCode(65 + i)}</span>${echapper(lib)}</button>`).join("");
   $("q-saisie").type = q.saisie || "text";
+  $("q-saisie").inputMode = q.saisie === "tel" ? "tel" : "";
   $("q-saisie").value = "";
-  $("q-saisie").placeholder = q.saisie === "date" ? "" : options.length ? "Autre réponse" : "Tape ou dicte avec le micro du clavier";
+  $("q-saisie").placeholder = q.saisie === "date" ? "" : q.saisie === "tel" ? "06 12 34 56 78" : options.length ? "Autre réponse" : "Tape ou dicte avec le micro du clavier";
   if (!options.length) setTimeout(() => $("q-saisie").focus(), 100);
 }
 
@@ -537,7 +559,7 @@ function rendreChamp([cle, libelle, type], f) {
   let champ;
   if (Array.isArray(type)) champ = `<select name="${cle}">${type.map((o) => `<option ${o === f[cle] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   else if (type === "zone") champ = `<textarea name="${cle}" rows="3">${v}</textarea>`;
-  else champ = `<input name="${cle}" type="${type || "text"}" value="${v}">`;
+  else champ = `<input name="${cle}" type="${type || "text"}"${type === "tel" ? ' inputmode="tel" placeholder="06 12 34 56 78"' : ""} value="${v}">`;
   return `<label>${libelle}${champ}</label>`;
 }
 
@@ -581,7 +603,14 @@ $("btn-annuler").addEventListener("click", () => {
   afficher(retour);
 });
 
+let envoiEnCours = false;
 $("btn-valider").addEventListener("click", async () => {
+  if (envoiEnCours) return;
+  envoiEnCours = true;
+  const finEnvoi = boutonEnCours($("btn-valider"), "Envoi en cours...");
+  try { await Promise.all([validerFiche(), new Promise((r) => setTimeout(r, 600))]); } finally { envoiEnCours = false; finEnvoi(); }
+});
+async function validerFiche() {
   const donnees = Object.fromEntries(new FormData($("form-fiche")).entries());
   if (idEdition) {
     const fiches = stock.fiches().map((f) => {
@@ -621,7 +650,7 @@ $("btn-valider").addEventListener("click", async () => {
   toast(envoye ? "Fiche enregistrée et sauvegardée dans le Sheet" : "Fiche enregistrée");
   majPastille();
   afficher("ecran-relances");
-});
+}
 
 // ---------- Brouillons : fiches pas encore validées ----------
 const brouillons = {

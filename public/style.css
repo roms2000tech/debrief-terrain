@@ -151,3 +151,8 @@ nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd2
 .tuile.alerte .valeur { color: var(--rouge); }
 .semaine-titre { display: flex; justify-content: space-between; align-items: baseline; }
 .danger { color: var(--rouge); margin-top: 8px; }
+
+/* Choix de la marque */
+.choix-marque { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; }
+.choix-marque button { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 200px; border: 1px solid var(--bord); background: var(--surface); color: var(--doux-2); cursor: pointer; }
+.choix-marque button.actif { background: var(--or); border-color: var(--or); color: var(--nuit); }

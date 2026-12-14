@@ -144,15 +144,22 @@ function envoyerRelancesDuJour(essai) {
   });
 }
 
-// ---------- Notion : chaque fiche devient une ligne de ta base « Prospects » ----------
-// Installation (une seule fois) :
-// 1. Paramètres du projet (roue dentée à gauche) > Propriétés du script, ajoute :
-//    NOTION_TOKEN = le secret de ton intégration Notion
-//    NOTION_PAGE  = le lien de la page Notion où créer la base
-// 2. Choisis "installerNotion" dans la liste en haut, clique sur Exécuter.
-// La base est créée, puis toutes les fiches du Sheet y sont envoyées.
-// "Vider l'historique" dans l'appli ne touche pas à Notion.
+// ---------- Notion : chaque fiche va dans la pipeline de sa marque ----------
+// Installation : Paramètres du projet > Propriétés du script > NOTION_TOKEN = ton jeton ntn_...
+// Les bases Notion doivent être connectées à l'intégration « Débrief Terrain ».
+// Création : nouvelle carte dans « CRM Prospection » de la marque, assignée à Romain J.
+// Mise à jour : contact, téléphone, email, prochaine action, date de relance, commentaire.
+// L'étape et le statut ne sont réécrits que si le résultat ou l'intérêt change dans l'appli,
+// pour ne jamais écraser ce que tu as déplacé à la main dans Notion.
+// « Vider l'historique » dans l'appli ne touche pas à Notion.
 const NOTION_VERSION = "2026-03-11";
+const BASES_NOTION = {
+  "Go EASY": { source: "efa0b012-99ad-4c2c-ba77-903ff3e74693", extra: { "Base d'origine": { select: { name: "Saisie directe CRM" } } }, entree: "Date entrée pipeline" },
+  "Flashbacks": { source: "10f653b0-6707-4d64-bc2a-7cca2a58fca6", extra: { "Source": { select: { name: "Prospection terrain" } } } },
+};
+const ASSIGNE = "Romain J.";
+// Le Statut Go EASY pilote des séquences email n8n : on ne l'écrit pas tant que Romain ne l'a pas validé.
+const ECRIRE_STATUT = false;
 const proprietes = () => PropertiesService.getScriptProperties();
 
 function notion(methode, chemin, corps) {
@@ -168,59 +175,6 @@ function notion(methode, chemin, corps) {
   return data;
 }
 
-const CHOIX = (noms) => ({ select: { options: noms.map((n) => ({ name: n })) } });
-
-function installerNotion() {
-  const p = proprietes();
-  if (!p.getProperty("NOTION_TOKEN")) throw new Error("Ajoute NOTION_TOKEN dans les propriétés du script");
-  const lien = p.getProperty("NOTION_PAGE") || "";
-  const brut = (lien.replace(/-/g, "").match(/[0-9a-f]{32}/gi) || []).pop();
-  if (!brut) throw new Error("NOTION_PAGE doit contenir le lien de ta page Notion");
-  const base = notion("post", "/databases", {
-    parent: { type: "page_id", page_id: brut },
-    title: [{ text: { content: "Prospects (Débrief Terrain)" } }],
-    initial_data_source: {
-      properties: {
-        "Établissement": { title: {} },
-        "Résultat": CHOIX(["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"]),
-        "Intérêt": CHOIX(["chaud", "tiède", "froid", "inconnu"]),
-        "Date de relance": { date: {} },
-        "Relance faite": { checkbox: {} },
-        "Contact": { rich_text: {} },
-        "Fonction": { rich_text: {} },
-        "Décideur ?": CHOIX(["oui", "non", "inconnu"]),
-        "Téléphone": { phone_number: {} },
-        "Email": { email: {} },
-        "Activité": { rich_text: {} },
-        "Adresse": { rich_text: {} },
-        "Besoin": { rich_text: {} },
-        "Urgence": CHOIX(["haute", "moyenne", "faible", "inconnue"]),
-        "Fournisseur actuel": { rich_text: {} },
-        "Budget": { rich_text: {} },
-        "Délai de décision": { rich_text: {} },
-        "Objections": { rich_text: {} },
-        "Prochaine étape": { rich_text: {} },
-        "Message de relance": { rich_text: {} },
-        "Résumé": { rich_text: {} },
-        "Créée le": { date: {} },
-        "Identifiant appli": { rich_text: {} },
-      },
-    },
-  });
-  let source = base.data_sources && base.data_sources[0] && base.data_sources[0].id;
-  if (!source) source = notion("get", "/databases/" + base.id).data_sources[0].id;
-  p.setProperty("NOTION_SOURCE", source);
-  // Nouvelle base : on oublie les liens vers les pages de l'ancienne base
-  Object.keys(p.getProperties()).filter((k) => k.indexOf("notion_") === 0).forEach((k) => p.deleteProperty(k));
-  // Envoie l'historique déjà présent dans le Sheet
-  const f = feuille();
-  const n = f.getLastRow() - 1;
-  if (n > 0) f.getRange(2, COLONNES.length, n, 1).getValues().forEach((l) => {
-    try { envoyerNotion(JSON.parse(l[0])); } catch (err) { console.warn(err); }
-  });
-  Logger.log("Base Notion créée : " + (base.url || base.id));
-}
-
 function texteNotion(v) {
   const t = String(v == null ? "" : v).slice(0, 2000);
   return { rich_text: t ? [{ text: { content: t } }] : [] };
@@ -228,55 +182,108 @@ function texteNotion(v) {
 function dateNotion(v) {
   return { date: /^\d{4}-\d{2}-\d{2}/.test(v || "") ? { start: String(v).slice(0, 10) } : null };
 }
-function choixNotion(v) {
-  return { select: v ? { name: String(v).slice(0, 100) } : null };
+function paragraphe(t) {
+  return { object: "block", type: "paragraph", paragraph: texteNotion(t) };
+}
+function titreBloc(t) {
+  return { object: "block", type: "heading_3", heading_3: texteNotion(t) };
 }
 
-function proprietesNotion(x) {
+// Résultat et intérêt de l'appli -> étape du pipeline et statut Notion
+function etapeEtStatut(x) {
+  const props = {};
+  if (x.resultat === "RDV obtenu") {
+    props["Étape pipeline"] = { select: { name: "3 · R1 Qualification" } };
+    props["Statut"] = { select: { name: "⚡ Chaud" } };
+  } else if (x.resultat === "Pas intéressé") {
+    props["Étape pipeline"] = { select: { name: "7 · Perdu" } };
+    props["Statut"] = { select: { name: "❌ Perdu" } };
+    props["Raison de perte"] = { select: { name: "Pas de besoin" } };
+  } else if (x.resultat === "Absent") {
+    props["Étape pipeline"] = { select: { name: "1 · Prospect identifié" } };
+    props["Statut"] = { select: { name: "❄️ Froid" } };
+  } else {
+    props["Étape pipeline"] = { select: { name: "2 · Prospect contacté" } };
+    props["Statut"] = { select: { name: x.interet === "chaud" ? "⚡ Chaud" : "🌱 Tiède" } };
+  }
+  if (!ECRIRE_STATUT) delete props["Statut"];
+  return props;
+}
+
+function contactNotion(x) {
+  const nom = [x.decideur, x.role].filter(String).join(" — ");
+  const decide = x.est_decideur === "non" ? (x.autre_decideur ? "Décideur : " + x.autre_decideur : "Pas le décideur") : x.est_decideur === "oui" ? "Décideur" : "";
+  return [nom, decide, x.meilleur_moment ? "Meilleur moment : " + x.meilleur_moment : ""].filter(String).join(" · ");
+}
+
+function commentaireNotion(x) {
+  return [
+    x.resume,
+    x.besoin ? "Besoin : " + x.besoin : "",
+    x.fournisseur_actuel ? "Actuel : " + x.fournisseur_actuel : "",
+    x.budget ? "Budget : " + x.budget : "",
+    x.delai_decision ? "Délai : " + x.delai_decision : "",
+    x.objection ? "Objection : " + x.objection : "",
+  ].filter(String).join("\n");
+}
+
+// Champs tenus à jour par l'appli à chaque modification
+function proprietesCommunes(x) {
   return {
     "Établissement": { title: [{ text: { content: String(x.etablissement || "Sans nom").slice(0, 2000) } }] },
-    "Résultat": choixNotion(x.resultat),
-    "Intérêt": choixNotion(x.interet),
-    "Date de relance": dateNotion(x.date_relance),
-    "Relance faite": { checkbox: !!x.relance_faite },
-    "Contact": texteNotion(x.decideur),
-    "Fonction": texteNotion(x.role),
-    "Décideur ?": choixNotion(x.est_decideur),
+    "Infos / Contact": texteNotion(contactNotion(x)),
     "Téléphone": { phone_number: x.telephone || null },
     "Email": { email: x.email || null },
-    "Activité": texteNotion(x.activite),
-    "Adresse": texteNotion(x.adresse),
-    "Besoin": texteNotion(x.besoin),
-    "Urgence": choixNotion(x.urgence),
-    "Fournisseur actuel": texteNotion(x.fournisseur_actuel),
-    "Budget": texteNotion(x.budget),
-    "Délai de décision": texteNotion(x.delai_decision),
-    "Objections": texteNotion(x.objection),
-    "Prochaine étape": texteNotion(x.prochaine_etape),
-    "Message de relance": texteNotion(x.brouillon_relance),
-    "Résumé": texteNotion(x.resume),
-    "Créée le": dateNotion(x.cree_le),
-    "Identifiant appli": texteNotion(x.id),
+    "Ville / Dept": texteNotion(x.adresse),
+    "Prochaine action": texteNotion(x.relance_faite ? "" : x.prochaine_etape),
+    // Relance faite : la date est vidée, la fiche sort de « À relancer aujourd'hui »
+    "Date prochaine action": dateNotion(x.relance_faite ? "" : x.date_relance),
+    "Commentaire": texteNotion(commentaireNotion(x)),
   };
 }
 
-// Crée ou met à jour la page Notion de la fiche. Une erreur Notion ne bloque jamais le Sheet.
+function corpsPage(x) {
+  const jour = String(x.cree_le || "").slice(0, 10).split("-").reverse().join("/");
+  const blocs = [titreBloc("Prospection terrain du " + jour + " (Débrief Terrain)")];
+  [
+    ["Résultat", x.resultat], ["Activité", x.activite], ["Taille", x.taille],
+    ["Besoin", x.besoin], ["Ce qu'il y gagnerait", x.gain_attendu], ["Urgence", x.urgence],
+    ["Fournisseur actuel", x.fournisseur_actuel], ["Fin de contrat", x.fin_contrat], ["Satisfaction", x.satisfaction],
+    ["Offre présentée", x.offre], ["Objections", x.objection], ["Ma réponse", x.reponse_objection], ["Signaux d'achat", x.signaux_achat],
+    ["Message de relance prêt", x.brouillon_relance],
+  ].forEach(([k, v]) => { if (v && v !== "inconnu" && v !== "inconnue") blocs.push(paragraphe(k + " : " + v)); });
+  if (x.debrief) blocs.push(paragraphe("Débrief dicté : " + x.debrief));
+  return blocs.slice(0, 90);
+}
+
+// Crée ou met à jour la carte Notion de la fiche. Une erreur Notion ne bloque jamais le Sheet.
 function envoyerNotion(x) {
   const p = proprietes();
-  const source = p.getProperty("NOTION_SOURCE");
-  if (!source || !p.getProperty("NOTION_TOKEN") || !x || !x.id) return;
+  if (!p.getProperty("NOTION_TOKEN") || !x || !x.id) return;
+  const base = BASES_NOTION[x.marque] || BASES_NOTION["Go EASY"];
   try {
     const cle = "notion_" + x.id;
-    const page = p.getProperty(cle);
-    if (page) {
-      notion("patch", "/pages/" + page, { properties: proprietesNotion(x) });
+    const memo = JSON.parse(p.getProperty(cle) || "null");
+    const signature = [x.resultat, x.interet].join("|");
+    if (memo && memo.source === base.source) {
+      const props = proprietesCommunes(x);
+      if (memo.signature !== signature) Object.assign(props, etapeEtStatut(x));
+      notion("patch", "/pages/" + memo.page, { properties: props });
+      p.setProperty(cle, JSON.stringify({ page: memo.page, source: base.source, signature: signature }));
     } else {
-      const cree = notion("post", "/pages", {
-        parent: { type: "data_source_id", data_source_id: source },
-        properties: proprietesNotion(x),
-        children: x.debrief ? [{ object: "block", type: "paragraph", paragraph: texteNotion("Débrief dicté : " + x.debrief) }] : [],
+      // Marque changée dans l'appli : l'ancienne carte part à la corbeille
+      if (memo) try { notion("patch", "/pages/" + memo.page, { in_trash: true }); } catch (err) { console.warn(err); }
+      const props = Object.assign(proprietesCommunes(x), etapeEtStatut(x), base.extra, {
+        "Assigné à": { select: { name: ASSIGNE } },
+        "Date 1er contact": dateNotion(x.cree_le),
       });
-      p.setProperty(cle, cree.id);
+      if (base.entree) props[base.entree] = dateNotion(x.cree_le);
+      const cree = notion("post", "/pages", {
+        parent: { type: "data_source_id", data_source_id: base.source },
+        properties: props,
+        children: corpsPage(x),
+      });
+      p.setProperty(cle, JSON.stringify({ page: cree.id, source: base.source, signature: signature }));
     }
   } catch (err) {
     console.warn("Notion", err);
@@ -285,10 +292,19 @@ function envoyerNotion(x) {
 
 function supprimerNotion(id) {
   const p = proprietes();
-  const page = p.getProperty("notion_" + id);
-  if (!page) return;
-  try { notion("patch", "/pages/" + page, { in_trash: true }); } catch (err) { console.warn("Notion", err); }
+  const memo = JSON.parse(p.getProperty("notion_" + id) || "null");
+  if (!memo) return;
+  try { notion("patch", "/pages/" + memo.page, { in_trash: true }); } catch (err) { console.warn("Notion", err); }
   p.deleteProperty("notion_" + id);
+}
+
+// Test : envoie une fiche d'essai dans la pipeline Go EASY puis l'affiche dans le journal.
+function testerNotion() {
+  const essai = { id: "essai-" + Date.now(), marque: "Go EASY", cree_le: new Date().toISOString(), etablissement: "ESSAI Débrief Terrain (à supprimer)", resultat: "À rappeler", interet: "tiède", decideur: "Test", role: "gérant", prochaine_etape: "Supprimer cette carte d'essai", date_relance: Utilities.formatDate(new Date(), FUSEAU, "yyyy-MM-dd"), resume: "Carte créée par le test de l'appli" };
+  proprietes().deleteProperty("NOTION_DERNIERE_ERREUR");
+  envoyerNotion(essai);
+  const memo = proprietes().getProperty("notion_" + essai.id);
+  Logger.log(memo ? "OK : carte créée dans Go EASY, à relancer aujourd'hui. Tu peux la supprimer dans Notion." : "Échec : regarde les messages d'erreur ci-dessus.");
 }
 
 // Diagnostic : affiche dans le Journal d'exécution tout ce que l'intégration voit dans Notion,

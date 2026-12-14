@@ -296,7 +296,7 @@ $("btn-analyser").addEventListener("click", async () => {
     }
     const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom") });
     $("badge-demo").hidden = !data.demo;
-    ficheEnCours = { ...data.fiche, debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
+    ficheEnCours = { ...data.fiche, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null };
     idEdition = null;
     modeFiche(false);
     rendreFormulaire(ficheEnCours);
@@ -308,7 +308,7 @@ $("btn-analyser").addEventListener("click", async () => {
     } else {
       // Pas de réseau : le débrief part en file d'attente
       $("etat-analyse").textContent = "";
-      const ok = mettreEnAttente({ id: nouvelId(), cree_le: new Date().toISOString(), aujourdhui: aujourdhui(), texte, photo: photoData, audios: audiosGardes() });
+      const ok = mettreEnAttente({ id: nouvelId(), marque: marqueActive(), cree_le: new Date().toISOString(), aujourdhui: aujourdhui(), texte, photo: photoData, audios: audiosGardes() });
       if (ok) {
         audiosGardes([]);
         viderDebrief();
@@ -379,7 +379,7 @@ async function traiterFile() {
         const fiche = {
           ...data.fiche, debrief: texte,
           photo: item.photo ? await reduireImageDepuisData(item.photo, 320) : null,
-          id: item.id, cree_le: item.cree_le, relance_faite: false, a_verifier: true, a_envoyer: true,
+          id: item.id, marque: item.marque || "Go EASY", cree_le: item.cree_le, relance_faite: false, a_verifier: true, a_envoyer: true,
         };
         stock.sauver([fiche, ...stock.fiches()].sort((a, b) => b.cree_le.localeCompare(a.cree_le)));
         fileAttente.ecrire(fileAttente.lire().filter((x) => x.id !== item.id));
@@ -417,9 +417,18 @@ $("texte").addEventListener("input", () => localStorage.setItem("brouillon", $("
 $("texte").value = localStorage.getItem("brouillon") || "";
 
 // ---------- Fiche à valider (7 blocs) ----------
+// Marque (multi-cartes) : chaque fiche part dans la pipeline Notion de sa marque
+const MARQUES = ["Go EASY", "Flashbacks"];
+const marqueActive = () => (MARQUES.includes(stock.reglage("marque")) ? stock.reglage("marque") : MARQUES[0]);
+function majMarque() {
+  document.querySelectorAll("[data-marque]").forEach((b) => b.classList.toggle("actif", b.dataset.marque === marqueActive()));
+}
+document.querySelectorAll("[data-marque]").forEach((b) => b.addEventListener("click", () => { stock.regler("marque", b.dataset.marque); majMarque(); }));
+majMarque();
+
 const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"];
 const BLOCS = [
-  { titre: "Résultat de la visite", ouvert: true, champs: [["resultat", "Résultat", RESULTATS]] },
+  { titre: "Résultat de la visite", ouvert: true, champs: [["marque", "Marque (pipeline Notion)", MARQUES], ["resultat", "Résultat", RESULTATS]] },
   { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Taille (salariés, points de vente)"], ["meilleur_moment", "Meilleur moment pour repasser"]] },
   { titre: "Contact", ouvert: true, champs: [["decideur", "Nom"], ["role", "Fonction"], ["est_decideur", "Est-ce le décideur ?", ["oui", "non", "inconnu"]], ["autre_decideur", "Sinon, qui décide ?"], ["telephone", "Téléphone", "tel"], ["email", "Email", "email"], ["canal_prefere", "Canal préféré", ["SMS", "Appel", "Email", "Visite", "inconnu"]]] },
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
@@ -615,7 +624,7 @@ function carteRelance(f, enRetard) {
   return `<div class="carte ${enRetard ? "retard" : ""}" data-ouvrir="${f.id}">
     <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-    <div class="meta">${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span> ` : ""}${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
+    <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span> ` : ""}${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
     <div class="meta">${echapper(f.prochaine_etape)}</div>
     ${msg ? `<div class="msg">${echapper(msg)}</div>` : ""}
     <div class="actions">${actions.join("")}</div>
@@ -700,7 +709,7 @@ function rendreFiches() {
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-        ${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
+        ${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}

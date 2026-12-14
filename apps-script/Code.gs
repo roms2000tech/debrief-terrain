@@ -290,3 +290,20 @@ function supprimerNotion(id) {
   try { notion("patch", "/pages/" + page, { in_trash: true }); } catch (err) { console.warn("Notion", err); }
   p.deleteProperty("notion_" + id);
 }
+
+// Diagnostic : affiche dans le Journal d'exécution les bases Notion ouvertes à l'intégration,
+// avec leurs colonnes. Aucune donnée de prospect n'est lue, seulement la structure.
+function listerNotion() {
+  const r = notion("post", "/search", { filter: { property: "object", value: "data_source" }, page_size: 100 });
+  const lignes = [];
+  (r.results || []).forEach((ds) => {
+    const nom = (ds.title || []).map((t) => t.plain_text).join("") || "(sans titre)";
+    lignes.push("=== " + nom + " | id " + ds.id);
+    Object.keys(ds.properties || {}).forEach((k) => {
+      const prop = ds.properties[k];
+      const options = (prop[prop.type] && prop[prop.type].options) || [];
+      lignes.push("  - " + k + " : " + prop.type + (options.length ? " [" + options.map((o) => o.name).join(", ") + "]" : ""));
+    });
+  });
+  Logger.log(lignes.length ? lignes.join("\n") : "Aucune base visible : ajoute la connexion Débrief Terrain à tes pages Notion.");
+}

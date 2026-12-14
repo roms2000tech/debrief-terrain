@@ -23,10 +23,21 @@ const stock = {
 };
 
 // ---------- Code d'accès ----------
-const codeAcces = () => localStorage.getItem("code-acces") || "";
+// Le code est demandé à chaque ouverture de l'appli, et après 5 minutes en arrière-plan.
+// Il reste seulement en mémoire. Le téléphone garde juste son empreinte (SHA-256)
+// pour pouvoir déverrouiller sans réseau.
+let codeSession = "";
+const codeAcces = () => codeSession;
+const VEILLE_MAX = 5 * 60 * 1000;
 
-function verrouiller(message = "") {
-  localStorage.removeItem("code-acces");
+async function empreinte(code) {
+  const octets = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("debrief-terrain:" + code));
+  return [...new Uint8Array(octets)].map((o) => o.toString(16).padStart(2, "0")).join("");
+}
+
+function verrouiller(message = "", oublier = false) {
+  codeSession = "";
+  if (oublier) localStorage.removeItem("code-empreinte");
   $("verrou").hidden = false;
   $("verrou-info").textContent = message;
   $("verrou-code").value = "";
@@ -37,16 +48,30 @@ $("form-verrou").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = $("verrou-code").value.trim();
   if (!code) return;
-  try {
-    const r = await fetch("/api/code", { method: "POST", headers: { "x-code": code } });
-    if (!r.ok) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
-  } catch {
-    $("verrou-info").textContent = "Pas de réseau : il en faut une première fois pour vérifier le code.";
-    return;
+  const connue = localStorage.getItem("code-empreinte");
+  if (navigator.onLine) {
+    try {
+      const r = await fetch("/api/code", { method: "POST", headers: { "x-code": code } });
+      if (!r.ok) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
+      localStorage.setItem("code-empreinte", await empreinte(code));
+    } catch {
+      if (!connue) { $("verrou-info").textContent = "Le serveur ne répond pas, réessaie."; return; }
+      if ((await empreinte(code)) !== connue) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
+    }
+  } else {
+    // Hors réseau : on compare avec l'empreinte du dernier code validé
+    if (!connue) { $("verrou-info").textContent = "Pas de réseau : il en faut une première fois pour vérifier le code."; return; }
+    if ((await empreinte(code)) !== connue) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
   }
-  localStorage.setItem("code-acces", code);
+  codeSession = code;
   $("verrou").hidden = true;
   miseAJour();
+});
+
+let cacheLe = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") cacheLe = Date.now();
+  else if (codeSession && cacheLe && Date.now() - cacheLe > VEILLE_MAX) verrouiller();
 });
 
 // Appel au serveur avec le code. Erreur sans "serveur" = pas de réseau.
@@ -57,7 +82,7 @@ async function api(chemin, corps) {
     body: JSON.stringify(corps),
   });
   const data = await rep.json().catch(() => ({}));
-  if (rep.status === 401) verrouiller("Le code a changé, entre le nouveau.");
+  if (rep.status === 401) verrouiller("Le code a changé, entre le nouveau.", true);
   if (!rep.ok) {
     const err = new Error(data.erreur || "Erreur " + rep.status);
     err.serveur = true;
@@ -792,10 +817,10 @@ async function miseAJour() {
 }
 window.addEventListener("online", miseAJour);
 window.addEventListener("offline", majFile);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") miseAJour(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && codeSession) miseAJour(); });
 
+localStorage.removeItem("code-acces"); // ancienne version : le code n'est plus gardé
 majPastille();
 majFile();
-if (codeAcces()) miseAJour();
-else verrouiller();
+verrouiller();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

@@ -291,19 +291,28 @@ function supprimerNotion(id) {
   p.deleteProperty("notion_" + id);
 }
 
-// Diagnostic : affiche dans le Journal d'exécution les bases Notion ouvertes à l'intégration,
-// avec leurs colonnes. Aucune donnée de prospect n'est lue, seulement la structure.
+// Diagnostic : affiche dans le Journal d'exécution tout ce que l'intégration voit dans Notion,
+// avec les colonnes des bases. Aucune donnée de prospect n'est lue, seulement la structure.
 function listerNotion() {
-  const r = notion("post", "/search", { filter: { property: "object", value: "data_source" }, page_size: 100 });
-  const lignes = [];
-  (r.results || []).forEach((ds) => {
-    const nom = (ds.title || []).map((t) => t.plain_text).join("") || "(sans titre)";
-    lignes.push("=== " + nom + " | id " + ds.id);
+  const tout = notion("post", "/search", { page_size: 100 });
+  const titre = (o) => {
+    if (o.title && o.title.length !== undefined) return o.title.map((t) => t.plain_text).join("");
+    const p = Object.values(o.properties || {}).find((x) => x.type === "title");
+    return p ? p.title.map((t) => t.plain_text).join("") : "";
+  };
+  const lignes = ["Éléments visibles : " + (tout.results || []).length];
+  (tout.results || []).forEach((o) => {
+    if (o.object === "page" && o.parent && o.parent.type === "data_source_id") return; // lignes de base : ignorées
+    lignes.push("- " + o.object + " : " + (titre(o) || "(sans titre)") + " | id " + o.id);
+  });
+  const sources = notion("post", "/search", { filter: { property: "object", value: "data_source" }, page_size: 100 });
+  (sources.results || []).forEach((ds) => {
+    lignes.push("=== BASE " + (titre(ds) || "(sans titre)") + " | id " + ds.id);
     Object.keys(ds.properties || {}).forEach((k) => {
       const prop = ds.properties[k];
       const options = (prop[prop.type] && prop[prop.type].options) || [];
       lignes.push("  - " + k + " : " + prop.type + (options.length ? " [" + options.map((o) => o.name).join(", ") + "]" : ""));
     });
   });
-  Logger.log(lignes.length ? lignes.join("\n") : "Aucune base visible : ajoute la connexion Débrief Terrain à tes pages Notion.");
+  Logger.log(lignes.join("\n"));
 }

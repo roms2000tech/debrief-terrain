@@ -210,6 +210,8 @@ function installerNotion() {
   let source = base.data_sources && base.data_sources[0] && base.data_sources[0].id;
   if (!source) source = notion("get", "/databases/" + base.id).data_sources[0].id;
   p.setProperty("NOTION_SOURCE", source);
+  // Nouvelle base : on oublie les liens vers les pages de l'ancienne base
+  Object.keys(p.getProperties()).filter((k) => k.indexOf("notion_") === 0).forEach((k) => p.deleteProperty(k));
   // Envoie l'historique déjà présent dans le Sheet
   const f = feuille();
   const n = f.getLastRow() - 1;

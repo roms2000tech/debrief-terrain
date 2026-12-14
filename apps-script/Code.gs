@@ -158,8 +158,8 @@ const BASES_NOTION = {
   "Flashbacks": { source: "10f653b0-6707-4d64-bc2a-7cca2a58fca6", extra: { "Source": { select: { name: "Prospection terrain" } } } },
 };
 const ASSIGNE = "Romain J.";
-// Le Statut Go EASY pilote des séquences email n8n : on ne l'écrit pas tant que Romain ne l'a pas validé.
-const ECRIRE_STATUT = false;
+// Le Statut Go EASY pilote des séquences email n8n. Écriture validée par Romain le 14/12/2026.
+const ECRIRE_STATUT = true;
 const proprietes = () => PropertiesService.getScriptProperties();
 
 function notion(methode, chemin, corps) {

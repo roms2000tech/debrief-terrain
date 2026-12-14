@@ -69,9 +69,11 @@ function doPost(e) {
         if (ligne) f.getRange(ligne, 1, 1, COLONNES.length).setValues(valeurs);
         else f.getRange(f.getLastRow() + 1, 1, 1, COLONNES.length).setValues(valeurs);
       });
+      (demande.fiches || []).forEach(envoyerNotion);
     } else if (demande.action === "supprimer") {
       const ligne = trouverLigne(f, demande.id);
       if (ligne) f.deleteRow(ligne);
+      supprimerNotion(demande.id);
     } else if (demande.action === "vider") {
       if (f.getLastRow() > 1) f.deleteRows(2, f.getLastRow() - 1);
     }
@@ -140,4 +142,149 @@ function envoyerRelancesDuJour(essai) {
     htmlBody: corps,
     name: "Débrief Terrain",
   });
+}
+
+// ---------- Notion : chaque fiche devient une ligne de ta base « Prospects » ----------
+// Installation (une seule fois) :
+// 1. Paramètres du projet (roue dentée à gauche) > Propriétés du script, ajoute :
+//    NOTION_TOKEN = le secret de ton intégration Notion
+//    NOTION_PAGE  = le lien de la page Notion où créer la base
+// 2. Choisis "installerNotion" dans la liste en haut, clique sur Exécuter.
+// La base est créée, puis toutes les fiches du Sheet y sont envoyées.
+// "Vider l'historique" dans l'appli ne touche pas à Notion.
+const NOTION_VERSION = "2026-03-11";
+const proprietes = () => PropertiesService.getScriptProperties();
+
+function notion(methode, chemin, corps) {
+  const r = UrlFetchApp.fetch("https://api.notion.com/v1" + chemin, {
+    method: methode,
+    contentType: "application/json",
+    headers: { Authorization: "Bearer " + proprietes().getProperty("NOTION_TOKEN"), "Notion-Version": NOTION_VERSION },
+    payload: corps ? JSON.stringify(corps) : undefined,
+    muteHttpExceptions: true,
+  });
+  const data = JSON.parse(r.getContentText() || "{}");
+  if (r.getResponseCode() >= 300) throw new Error("Notion " + r.getResponseCode() + " : " + (data.message || r.getContentText()));
+  return data;
+}
+
+const CHOIX = (noms) => ({ select: { options: noms.map((n) => ({ name: n })) } });
+
+function installerNotion() {
+  const p = proprietes();
+  if (!p.getProperty("NOTION_TOKEN")) throw new Error("Ajoute NOTION_TOKEN dans les propriétés du script");
+  const lien = p.getProperty("NOTION_PAGE") || "";
+  const brut = (lien.replace(/-/g, "").match(/[0-9a-f]{32}/gi) || []).pop();
+  if (!brut) throw new Error("NOTION_PAGE doit contenir le lien de ta page Notion");
+  const base = notion("post", "/databases", {
+    parent: { type: "page_id", page_id: brut },
+    title: [{ text: { content: "Prospects (Débrief Terrain)" } }],
+    initial_data_source: {
+      properties: {
+        "Établissement": { title: {} },
+        "Résultat": CHOIX(["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"]),
+        "Intérêt": CHOIX(["chaud", "tiède", "froid", "inconnu"]),
+        "Date de relance": { date: {} },
+        "Relance faite": { checkbox: {} },
+        "Contact": { rich_text: {} },
+        "Fonction": { rich_text: {} },
+        "Décideur ?": CHOIX(["oui", "non", "inconnu"]),
+        "Téléphone": { phone_number: {} },
+        "Email": { email: {} },
+        "Activité": { rich_text: {} },
+        "Adresse": { rich_text: {} },
+        "Besoin": { rich_text: {} },
+        "Urgence": CHOIX(["haute", "moyenne", "faible", "inconnue"]),
+        "Fournisseur actuel": { rich_text: {} },
+        "Budget": { rich_text: {} },
+        "Délai de décision": { rich_text: {} },
+        "Objections": { rich_text: {} },
+        "Prochaine étape": { rich_text: {} },
+        "Message de relance": { rich_text: {} },
+        "Résumé": { rich_text: {} },
+        "Créée le": { date: {} },
+        "Identifiant appli": { rich_text: {} },
+      },
+    },
+  });
+  let source = base.data_sources && base.data_sources[0] && base.data_sources[0].id;
+  if (!source) source = notion("get", "/databases/" + base.id).data_sources[0].id;
+  p.setProperty("NOTION_SOURCE", source);
+  // Envoie l'historique déjà présent dans le Sheet
+  const f = feuille();
+  const n = f.getLastRow() - 1;
+  if (n > 0) f.getRange(2, COLONNES.length, n, 1).getValues().forEach((l) => {
+    try { envoyerNotion(JSON.parse(l[0])); } catch (err) { console.warn(err); }
+  });
+  Logger.log("Base Notion créée : " + (base.url || base.id));
+}
+
+function texteNotion(v) {
+  const t = String(v == null ? "" : v).slice(0, 2000);
+  return { rich_text: t ? [{ text: { content: t } }] : [] };
+}
+function dateNotion(v) {
+  return { date: /^\d{4}-\d{2}-\d{2}/.test(v || "") ? { start: String(v).slice(0, 10) } : null };
+}
+function choixNotion(v) {
+  return { select: v ? { name: String(v).slice(0, 100) } : null };
+}
+
+function proprietesNotion(x) {
+  return {
+    "Établissement": { title: [{ text: { content: String(x.etablissement || "Sans nom").slice(0, 2000) } }] },
+    "Résultat": choixNotion(x.resultat),
+    "Intérêt": choixNotion(x.interet),
+    "Date de relance": dateNotion(x.date_relance),
+    "Relance faite": { checkbox: !!x.relance_faite },
+    "Contact": texteNotion(x.decideur),
+    "Fonction": texteNotion(x.role),
+    "Décideur ?": choixNotion(x.est_decideur),
+    "Téléphone": { phone_number: x.telephone || null },
+    "Email": { email: x.email || null },
+    "Activité": texteNotion(x.activite),
+    "Adresse": texteNotion(x.adresse),
+    "Besoin": texteNotion(x.besoin),
+    "Urgence": choixNotion(x.urgence),
+    "Fournisseur actuel": texteNotion(x.fournisseur_actuel),
+    "Budget": texteNotion(x.budget),
+    "Délai de décision": texteNotion(x.delai_decision),
+    "Objections": texteNotion(x.objection),
+    "Prochaine étape": texteNotion(x.prochaine_etape),
+    "Message de relance": texteNotion(x.brouillon_relance),
+    "Résumé": texteNotion(x.resume),
+    "Créée le": dateNotion(x.cree_le),
+    "Identifiant appli": texteNotion(x.id),
+  };
+}
+
+// Crée ou met à jour la page Notion de la fiche. Une erreur Notion ne bloque jamais le Sheet.
+function envoyerNotion(x) {
+  const p = proprietes();
+  const source = p.getProperty("NOTION_SOURCE");
+  if (!source || !p.getProperty("NOTION_TOKEN") || !x || !x.id) return;
+  try {
+    const cle = "notion_" + x.id;
+    const page = p.getProperty(cle);
+    if (page) {
+      notion("patch", "/pages/" + page, { properties: proprietesNotion(x) });
+    } else {
+      const cree = notion("post", "/pages", {
+        parent: { type: "data_source_id", data_source_id: source },
+        properties: proprietesNotion(x),
+        children: x.debrief ? [{ object: "block", type: "paragraph", paragraph: texteNotion("Débrief dicté : " + x.debrief) }] : [],
+      });
+      p.setProperty(cle, cree.id);
+    }
+  } catch (err) {
+    console.warn("Notion", err);
+  }
+}
+
+function supprimerNotion(id) {
+  const p = proprietes();
+  const page = p.getProperty("notion_" + id);
+  if (!page) return;
+  try { notion("patch", "/pages/" + page, { in_trash: true }); } catch (err) { console.warn("Notion", err); }
+  p.deleteProperty("notion_" + id);
 }

@@ -85,6 +85,7 @@
     <section id="ecran-fiche" class="ecran">
       <h2 id="titre-fiche" class="titre-ecran">Ta fiche est prête</h2>
       <p class="aide">Vérifie, corrige si besoin, puis valide.</p>
+      <div id="relance-haut" class="relance-haut"></div>
       <div id="infos-manquantes" class="manquantes" hidden></div>
       <form id="form-fiche"></form>
       <button id="btn-valider" class="btn principal">Valider la fiche</button>
@@ -94,6 +95,10 @@
     <!-- 3. Relances -->
     <section id="ecran-relances" class="ecran">
       <h2 class="titre-ecran">Relances <span class="or">du jour</span></h2>
+      <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
+        <button type="button" data-filtre="Go EASY">Go EASY</button>
+        <button type="button" data-filtre="Flashbacks">Flashbacks</button>
+      </div>
       <div id="liste-relances"></div>
       <h2>À venir</h2>
       <div id="liste-avenir"></div>
@@ -105,9 +110,13 @@
         <h2 class="titre-ecran">Mes fiches</h2>
         <button id="btn-csv" class="btn secondaire petit-btn">Exporter CSV</button>
       </div>
+      <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
+        <button type="button" data-filtre="Go EASY">Go EASY</button>
+        <button type="button" data-filtre="Flashbacks">Flashbacks</button>
+      </div>
       <div id="stats"></div>
       <div id="zone-brouillons"></div>
-      <h2>Historique</h2>
+      <h2>Historique <span class="nom-filtre or"></span></h2>
       <div id="liste-fiches"></div>
       <button id="btn-vider" class="btn lien danger">Vider l'historique</button>
     </section>

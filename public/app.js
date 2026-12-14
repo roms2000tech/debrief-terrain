@@ -428,6 +428,23 @@ function majMarque() {
 document.querySelectorAll("[data-marque]").forEach((b) => b.addEventListener("click", () => { stock.regler("marque", b.dataset.marque); majMarque(); }));
 majMarque();
 
+// Filtre Go EASY / Flashbacks sur les écrans Relances et Fiches
+const marqueDe = (f) => (MARQUES.includes(f.marque) ? f.marque : MARQUES[0]);
+const filtreMarque = () => (MARQUES.includes(stock.reglage("filtre")) ? stock.reglage("filtre") : marqueActive());
+const duFiltre = (f) => marqueDe(f) === filtreMarque();
+function majFiltre() {
+  document.querySelectorAll("[data-filtre]").forEach((b) => b.classList.toggle("actif", b.dataset.filtre === filtreMarque()));
+  document.querySelectorAll(".nom-filtre").forEach((e) => (e.textContent = filtreMarque()));
+}
+document.querySelectorAll("[data-filtre]").forEach((b) => b.addEventListener("click", () => {
+  stock.regler("filtre", b.dataset.filtre);
+  majFiltre();
+  rendreRelances();
+  rendreFiches();
+  majBrouillons();
+}));
+majFiltre();
+
 const TYPES_ENTREPRISE = ["inconnu", "Indépendant / auto-entrepreneur", "TPE (moins de 10 salariés)", "PME (10 à 249 salariés)", "ETI (250 à 4 999 salariés)", "Grand compte", "Franchise / réseau", "Association", "Collectivité / public"];
 
 // ---------- Questions à choix sur les infos essentielles manquantes ----------
@@ -495,7 +512,7 @@ const BLOCS = [
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
   { titre: "Besoin et qualification", champs: [["besoin", "Problème exprimé", "zone"], ["gain_attendu", "Ce qu'il y gagnerait", "zone"], ["urgence", "Urgence", ["haute", "moyenne", "faible", "inconnue"]], ["budget", "Budget évoqué"], ["delai_decision", "Délai de décision"]] },
   { titre: "Échange", champs: [["offre", "Offre présentée"], ["objection", "Objections", "zone"], ["reponse_objection", "Ta réponse", "zone"], ["signaux_achat", "Signaux d'achat", "zone"]] },
-  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["prochaine_etape", "Prochaine étape"], ["date_relance", "Date de relance", "date"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
+  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["prochaine_etape", "Prochaine étape"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
 ];
 
 // Infos clés d'une prospection réussie : on signale celles qui manquent
@@ -528,6 +545,8 @@ function rendreFormulaire(f, toutOuvert = false) {
   const manque = infosManquantes(f);
   $("infos-manquantes").hidden = !manque.length;
   $("infos-manquantes").innerHTML = manque.length ? `<strong>À demander la prochaine fois :</strong> ${manque.join(", ")}` : "";
+  // Date de relance tout en haut de l'écran (rattachée au formulaire par l'attribut form)
+  $("relance-haut").innerHTML = rendreChamp(["date_relance", "Date de relance", "date"], f).replace("<input ", '<input form="form-fiche" ');
   $("form-fiche").innerHTML = BLOCS.map((b, i) => `<details class="bloc" ${b.ouvert || toutOuvert ? "open" : ""}>
       <summary><span class="num">${i + 1}</span>${b.titre}</summary>
       <div class="contenu">${b.champs.map((c) => rendreChamp(c, f)).join("")}</div>
@@ -633,14 +652,15 @@ function reprendreBrouillon(id) {
   lancerQuestions(ficheEnCours);
 }
 function majBrouillons() {
-  const liste = brouillons.lire();
-  const n = liste.length;
+  const tous = brouillons.lire();
+  const n = tous.length;
+  const liste = tous.filter(duFiltre);
   $("bandeau-brouillons").hidden = !n;
   $("bandeau-brouillons").innerHTML = n
-    ? `<strong>${n} brouillon${n > 1 ? "s" : ""} à terminer.</strong> ${n === 1 ? echapper(liste[0].etablissement || "Sans nom") : "Retrouve-les dans Fiches."}<br><button class="btn secondaire petit-btn" data-reprendre="${liste[0].id_brouillon}">Reprendre ${n > 1 ? "le dernier" : ""}</button>`
+    ? `<strong>${n} brouillon${n > 1 ? "s" : ""} à terminer.</strong> ${n === 1 ? echapper(tous[0].etablissement || "Sans nom") : "Retrouve-les dans Fiches."}<br><button class="btn secondaire petit-btn" data-reprendre="${tous[0].id_brouillon}">Reprendre ${n > 1 ? "le dernier" : ""}</button>`
     : "";
-  $("zone-brouillons").innerHTML = n
-    ? `<h2>Brouillons <span class="or">${n}</span></h2>` + liste.map((b) => `<div class="carte brouillon">
+  $("zone-brouillons").innerHTML = liste.length
+    ? `<h2>Brouillons <span class="or">${liste.length}</span></h2>` + liste.map((b) => `<div class="carte brouillon">
         <h3>${echapper(b.etablissement || "Sans nom")}</h3>
         <span class="tag tag-verifier">Brouillon</span>${b.marque ? `<span class="tag">${echapper(b.marque)}</span>` : ""}
         <div class="meta">${new Date(b.brouillon_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(b.resume)}</div>
@@ -649,6 +669,7 @@ function majBrouillons() {
     : "";
 }
 // Ce qui est modifié dans la fiche est aussi gardé dans le brouillon
+$("relance-haut").addEventListener("input", () => $("form-fiche").dispatchEvent(new Event("input")));
 $("form-fiche").addEventListener("input", () => {
   if (idEdition || !ficheEnCours?.id_brouillon) return;
   Object.assign(ficheEnCours, Object.fromEntries(new FormData($("form-fiche")).entries()));
@@ -761,7 +782,7 @@ function relancesOuvertes() {
 
 function rendreRelances() {
   const auj = aujourdhui();
-  const ouvertes = relancesOuvertes().sort((a, b) => a.date_relance.localeCompare(b.date_relance));
+  const ouvertes = relancesOuvertes().filter(duFiltre).sort((a, b) => a.date_relance.localeCompare(b.date_relance));
   const dues = ouvertes.filter((f) => f.date_relance <= auj);
   const avenir = ouvertes.filter((f) => f.date_relance > auj);
   $("liste-relances").innerHTML = dues.length ? dues.map((f) => carteRelance(f, f.date_relance < auj)).join("") : `<p class="vide">Rien à relancer aujourd'hui.</p>`;
@@ -828,10 +849,11 @@ document.addEventListener("click", async (e) => {
 
 // ---------- Historique + CSV ----------
 function rendreFiches() {
-  const fiches = stock.fiches();
+  const fiches = stock.fiches().filter(duFiltre);
   $("liste-fiches").innerHTML = fiches.length
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
+        ${f.date_relance ? `<div class="relance-carte">Relance : ${dateFr(f.date_relance)}${f.relance_faite ? " (faite)" : ""}</div>` : ""}
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
         ${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
@@ -856,7 +878,7 @@ function statsSemaine(debut) {
   const fin = new Date(debut);
   fin.setDate(fin.getDate() + 7);
   const dans = (iso) => iso && new Date(iso) >= debut && new Date(iso) < fin;
-  const fiches = stock.fiches();
+  const fiches = stock.fiches().filter(duFiltre);
   const deb = fiches.filter((f) => dans(f.cree_le));
   return {
     debriefs: deb.length,
@@ -868,7 +890,7 @@ function statsSemaine(debut) {
 function rendreStats() {
   const cette = statsSemaine(debutSemaine(0));
   const passee = statsSemaine(debutSemaine(-1));
-  const retard = relancesOuvertes().filter((f) => f.date_relance < aujourdhui()).length;
+  const retard = relancesOuvertes().filter(duFiltre).filter((f) => f.date_relance < aujourdhui()).length;
   const ecart = (a, b) => {
     const d = a - b;
     return `<div class="ecart ${d > 0 ? "plus" : d < 0 ? "moins" : ""}">${d > 0 ? "+" : ""}${d} vs sem. dernière (${b})</div>`;

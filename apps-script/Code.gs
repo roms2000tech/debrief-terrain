@@ -267,6 +267,37 @@ function corpsPage(x) {
   return blocs.slice(0, 90);
 }
 
+// Ce que la carte Notion contient déjà (longueur du débrief, nombre de suivis)
+function etatNotion(x) {
+  return { d: String(x.debrief || "").length, s: (x.suivi || []).length };
+}
+
+// Blocs à ajouter en bas de la carte : la partie nouvelle du débrief et les nouveaux suivis
+function nouveautes(x, memo) {
+  const blocs = [];
+  const jour = Utilities.formatDate(new Date(), "Europe/Paris", "dd/MM/yyyy");
+  const debrief = String(x.debrief || "");
+  // Anciennes cartes sans mémoire : on repart du dernier séparateur de fusion
+  const depuis = memo.d !== undefined ? memo.d : (debrief.lastIndexOf("\n---\n") >= 0 ? debrief.lastIndexOf("\n---\n") : debrief.length);
+  if (debrief.length > depuis) {
+    const neuf = debrief.slice(depuis).replace(/^\s*-*\s*/, "").trim();
+    if (neuf) {
+      blocs.push(titreBloc("Nouvelle visite du " + jour + " (Débrief Terrain)"));
+      blocs.push(paragraphe("Débrief dicté : " + neuf));
+      if (x.prochaine_etape) blocs.push(paragraphe("Prochaine étape : " + x.prochaine_etape));
+    }
+  }
+  const suivis = x.suivi || [];
+  const dejaSuivis = memo.s || 0;
+  if (suivis.length > dejaSuivis) {
+    suivis.slice(dejaSuivis).forEach((sv) => {
+      const le = String(sv.le || "").slice(0, 10).split("-").reverse().join("/");
+      blocs.push(paragraphe("Suivi du " + le + " : " + sv.action + (x.prochaine_etape ? " · Prochaine étape : " + x.prochaine_etape : "")));
+    });
+  }
+  return blocs.slice(0, 20);
+}
+
 // Crée ou met à jour la carte Notion de la fiche. Une erreur Notion ne bloque jamais le Sheet.
 function envoyerNotion(x) {
   const p = proprietes();
@@ -280,7 +311,10 @@ function envoyerNotion(x) {
       const props = proprietesCommunes(x);
       if (memo.signature !== signature) Object.assign(props, etapeEtStatut(x));
       notion("patch", "/pages/" + memo.page, { properties: props });
-      p.setProperty(cle, JSON.stringify({ page: memo.page, source: base.source, signature: signature }));
+      // Nouveau débrief fusionné (doublon) ou nouveau suivi (bouton Fait) : ajouté en bas de la carte
+      const ajout = nouveautes(x, memo);
+      if (ajout.length) notion("patch", "/blocks/" + memo.page + "/children", { children: ajout });
+      p.setProperty(cle, JSON.stringify(Object.assign(etatNotion(x), { page: memo.page, source: base.source, signature: signature })));
     } else {
       // Marque changée dans l'appli : l'ancienne carte part à la corbeille
       if (memo) try { notion("patch", "/pages/" + memo.page, { in_trash: true }); } catch (err) { console.warn(err); }
@@ -294,7 +328,7 @@ function envoyerNotion(x) {
         properties: props,
         children: corpsPage(x),
       });
-      p.setProperty(cle, JSON.stringify({ page: cree.id, source: base.source, signature: signature }));
+      p.setProperty(cle, JSON.stringify(Object.assign(etatNotion(x), { page: cree.id, source: base.source, signature: signature })));
     }
   } catch (err) {
     console.warn("Notion", err);

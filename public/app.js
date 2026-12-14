@@ -1238,6 +1238,54 @@ $("btn-test-sheets").addEventListener("click", async () => {
 });
 $("btn-verrouiller").addEventListener("click", () => verrouiller());
 
+// ---------- Notification à 8 h (Web Push) ----------
+// Le téléphone s'abonne, l'abonnement part dans le script Google, qui déclenche la notification à 8 h.
+const pushPossible = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const enModeAppli = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+function cleEnOctets(b64) {
+  const brut = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(brut, (c) => c.charCodeAt(0));
+}
+function etatNotifs() {
+  const el = $("etat-notifs");
+  if (!pushPossible()) {
+    el.textContent = estIOS && !enModeAppli()
+      ? "Ouvre l'appli depuis l'icône de l'écran d'accueil pour activer les notifications."
+      : "Ce navigateur ne gère pas les notifications.";
+    $("btn-notifs").disabled = true;
+    return;
+  }
+  if (Notification.permission === "denied") el.textContent = "Notifications refusées. Réglages iPhone > Notifications > Débrief Terrain pour les autoriser.";
+  else if (localStorage.getItem("push-abonnement")) { el.textContent = "Activées sur ce téléphone."; $("btn-notifs").textContent = "Envoyer une notification d'essai"; }
+}
+async function activerNotifs(btn) {
+  if (!pushPossible()) return etatNotifs();
+  if (!stock.reglage("sheets")) return ($("etat-notifs").textContent = "Branche d'abord le Google Sheet (adresse du script ci-dessus).");
+  const fin = boutonEnCours(btn, "Activation...");
+  try {
+    if ((await Notification.requestPermission()) !== "granted") throw new Error("autorisation refusée");
+    const reg = await navigator.serviceWorker.ready;
+    const { cle } = await (await fetch("/api/push")).json();
+    let ab = await reg.pushManager.getSubscription();
+    const cleActuelle = ab && ab.options.applicationServerKey ? btoa(String.fromCharCode(...new Uint8Array(ab.options.applicationServerKey))) : "";
+    if (ab && cleActuelle && cleActuelle !== btoa(String.fromCharCode(...cleEnOctets(cle)))) { await ab.unsubscribe(); ab = null; }
+    if (!ab) ab = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleEnOctets(cle) });
+    const json = ab.toJSON();
+    localStorage.setItem("push-abonnement", JSON.stringify(json));
+    await posterSheets({ action: "push", abonnement: json });
+    await api("/api/push", { abonnements: [json], titre: "Notifications activées", texte: "Chaque matin à 8 h : les prospects à relancer.", url: "/?ecran=relances" });
+    toast("Notification d'essai envoyée");
+  } catch (err) {
+    $("etat-notifs").textContent = "Échec : " + err.message;
+    fin();
+    return;
+  }
+  fin();
+  etatNotifs();
+}
+$("btn-notifs").addEventListener("click", (e) => activerNotifs(e.currentTarget));
+etatNotifs();
+
 // ---------- Démarrage ----------
 // Fiches créées avant la sauvegarde automatique : on les enverra une fois
 if (!localStorage.getItem("migration-synchro") ) {
@@ -1262,4 +1310,6 @@ majBrouillons();
 const ouverte = session.lire();
 if (ouverte) { codeSession = ouverte.code; session.prolonger(); $("verrou").hidden = true; miseAJour(); }
 else verrouiller();
+// Ouverture depuis la notification du matin : directement sur les relances
+if (new URLSearchParams(location.search).get("ecran") === "relances") { afficher("ecran-relances"); history.replaceState(null, "", "/"); }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

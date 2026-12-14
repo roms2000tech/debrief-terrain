@@ -85,6 +85,8 @@ function doPost(e) {
       if (ligne) f.deleteRow(ligne);
       supprimerNotion(demande.id);
       try { majAgenda({ id: demande.id }, false); } catch (err) { console.log(err); }
+    } else if (demande.action === "push") {
+      ajouterAbonnement(demande.abonnement);
     } else if (demande.action === "objections") {
       proprietes().setProperty("objections", JSON.stringify(demande.objections || {}));
     } else if (demande.action === "vider") {
@@ -113,17 +115,24 @@ function echapperHtml(s) {
   return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-function envoyerRelancesDuJour(essai) {
+function toutesLesFiches() {
   const f = feuille();
   const n = f.getLastRow() - 1;
-  const fiches = n < 1 ? [] : f.getRange(2, COLONNES.length, n, 1).getValues()
+  return n < 1 ? [] : f.getRange(2, COLONNES.length, n, 1).getValues()
     .map((l) => { try { return JSON.parse(l[0]); } catch (err) { return null; } })
     .filter((x) => x && x.id);
+}
+
+function envoyerRelancesDuJour(essai) {
+  const fiches = toutesLesFiches();
   const auj = Utilities.formatDate(new Date(), FUSEAU, "yyyy-MM-dd");
   const dues = fiches
     .filter((x) => x.date_relance && x.date_relance <= auj && !x.relance_faite)
     .sort((a, b) => a.date_relance.localeCompare(b.date_relance));
   if (!dues.length && essai !== true) return;
+  if (dues.length) {
+    try { notifierRelances(dues); } catch (err) { console.log("Notification : " + err); }
+  }
 
   const cartes = dues.map((x) => {
     const tel = String(x.telephone || "").replace(/[^\d+]/g, "");
@@ -152,6 +161,123 @@ function envoyerRelancesDuJour(essai) {
   MailApp.sendEmail({
     to: Session.getEffectiveUser().getEmail(),
     subject: "Débrief Terrain : " + titre,
+    htmlBody: corps,
+    name: "Débrief Terrain",
+  });
+}
+
+// ---------- Notification iPhone à 8 h ----------
+// L'appli envoie ici l'abonnement du téléphone (Réglages > Activer les notifications).
+// À 8 h, en même temps que l'email, le script demande à l'appli (Vercel) d'envoyer la notification.
+const APPLI = "https://debrief-terrain-bw4e.vercel.app";
+
+function abonnements() {
+  try { return JSON.parse(proprietes().getProperty("push_abonnements") || "[]"); } catch (err) { return []; }
+}
+function ajouterAbonnement(ab) {
+  if (!ab || !ab.endpoint) return;
+  const liste = abonnements().filter((x) => x.endpoint !== ab.endpoint);
+  liste.unshift(ab);
+  proprietes().setProperty("push_abonnements", JSON.stringify(liste.slice(0, 5)));
+}
+
+function notifierRelances(dues) {
+  const noms = dues.map((x) => x.etablissement || "Prospect sans nom");
+  const titre = dues.length === 1 ? noms[0] + " à relancer" : dues.length + " prospects à relancer";
+  const texte = dues.length === 1
+    ? [dues[0].marque || "Go EASY", dues[0].prochaine_etape].filter(Boolean).join(" · ")
+    : noms.slice(0, 4).join(", ") + (noms.length > 4 ? " et " + (noms.length - 4) + " autre" + (noms.length > 5 ? "s" : "") : "");
+  return envoyerPush(titre, texte, "/?ecran=relances");
+}
+
+function envoyerPush(titre, texte, url) {
+  const liste = abonnements();
+  if (!liste.length) return { envoyes: 0 };
+  const r = UrlFetchApp.fetch(APPLI + "/api/push", {
+    method: "post",
+    contentType: "application/json",
+    headers: { "x-code": CODE },
+    payload: JSON.stringify({ abonnements: liste, titre: titre, texte: texte, url: url }),
+    muteHttpExceptions: true,
+  });
+  const data = JSON.parse(r.getContentText() || "{}");
+  // Téléphones désabonnés : on les oublie
+  if ((data.expires || []).length) {
+    proprietes().setProperty("push_abonnements", JSON.stringify(liste.filter((x) => data.expires.indexOf(x.endpoint) < 0)));
+  }
+  return data;
+}
+
+// Pour tester à la main : choisis "testerNotification" en haut, puis Exécuter.
+function testerNotification() {
+  console.log(JSON.stringify(envoyerPush("Essai Débrief Terrain", "Les notifications de 8 h marchent.", "/?ecran=relances")));
+}
+
+// ---------- Récap chaque vendredi ----------
+// Pour l'activer : choisis "installerRecapVendredi" en haut, puis Exécuter (un récap d'essai part tout de suite).
+function installerRecapVendredi() {
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === "envoyerRecapVendredi")
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("envoyerRecapVendredi").timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(17).inTimezone(FUSEAU).create();
+  envoyerRecapVendredi();
+}
+
+function jourIso(d) { return Utilities.formatDate(d, FUSEAU, "yyyy-MM-dd"); }
+function dateFr(iso) { return String(iso || "").slice(0, 10).split("-").reverse().join("/"); }
+
+function recapSemaine(maintenant) {
+  maintenant = maintenant || new Date();
+  const auj = jourIso(maintenant);
+  const jour = Number(Utilities.formatDate(maintenant, FUSEAU, "u")); // 1 = lundi
+  const lundi = new Date(maintenant.getTime() - (jour - 1) * 86400000);
+  const debut = jourIso(lundi);
+  const lundiSuivant = jourIso(new Date(lundi.getTime() + 7 * 86400000));
+  const finSuivante = jourIso(new Date(lundi.getTime() + 13 * 86400000));
+  const dans = (iso) => { const j = iso ? jourIso(new Date(iso)) : ""; return j >= debut && j <= auj; };
+  const fiches = toutesLesFiches();
+  return ["Go EASY", "Flashbacks"].map((marque) => {
+    const m = fiches.filter((x) => (x.marque || "Go EASY") === marque);
+    const deb = m.filter((x) => dans(x.cree_le));
+    const ouvertes = m.filter((x) => x.date_relance && !x.relance_faite);
+    return {
+      marque: marque,
+      debriefs: deb.length,
+      rdv: deb.filter((x) => x.resultat === "RDV obtenu").length,
+      chauds: deb.filter((x) => x.interet === "chaud").length,
+      relancesFaites: m.filter((x) => dans(x.relance_faite_le)).length,
+      retard: ouvertes.filter((x) => x.date_relance < auj).sort((a, b) => a.date_relance.localeCompare(b.date_relance)),
+      prochaine: ouvertes.filter((x) => x.date_relance >= lundiSuivant && x.date_relance <= finSuivante).sort((a, b) => a.date_relance.localeCompare(b.date_relance)),
+      debut: debut,
+    };
+  });
+}
+
+function envoyerRecapVendredi() {
+  const blocs = recapSemaine();
+  const total = blocs.reduce((t, b) => t + b.debriefs, 0);
+  const ligne = (x, avecDate) => `<li>${echapperHtml(x.etablissement || "Sans nom")}${x.telephone ? " · " + echapperHtml(x.telephone) : ""}${avecDate ? ` <span style="color:#888">(${dateFr(x.date_relance)})</span>` : ""}</li>`;
+  const html = blocs.map((b) => {
+    const taux = b.debriefs ? Math.round((b.rdv / b.debriefs) * 100) + " %" : "-";
+    return `<h3 style="margin:22px 0 8px;border-bottom:2px solid #f0be22;padding-bottom:4px">${b.marque}</h3>
+      <table style="border-collapse:collapse;font-size:15px">
+        <tr><td style="padding:2px 16px 2px 0">Débriefs</td><td><b>${b.debriefs}</b></td></tr>
+        <tr><td style="padding:2px 16px 2px 0">RDV obtenus</td><td><b>${b.rdv}</b> (taux ${taux})</td></tr>
+        <tr><td style="padding:2px 16px 2px 0">Prospects chauds</td><td><b>${b.chauds}</b></td></tr>
+        <tr><td style="padding:2px 16px 2px 0">Relances faites</td><td><b>${b.relancesFaites}</b></td></tr>
+      </table>
+      ${b.retard.length ? `<p style="color:#d64532;margin:10px 0 4px"><b>${b.retard.length} relance${b.retard.length > 1 ? "s" : ""} en retard</b></p><ul style="margin:0">${b.retard.map((x) => ligne(x, true)).join("")}</ul>` : `<p style="color:#2a8a4a;margin:10px 0 4px">Aucune relance en retard.</p>`}
+      ${b.prochaine.length ? `<p style="margin:10px 0 4px"><b>Semaine prochaine : ${b.prochaine.length} relance${b.prochaine.length > 1 ? "s" : ""}</b></p><ul style="margin:0">${b.prochaine.map((x) => ligne(x, true)).join("")}</ul>` : ""}`;
+  }).join("");
+  const corps = `<div style="font-family:Arial,sans-serif;max-width:560px">
+    <h2 style="margin:0 0 4px">Ta semaine : ${total} débrief${total > 1 ? "s" : ""}</h2>
+    <p style="color:#555;margin:0">Du lundi ${dateFr(blocs[0].debut)} à aujourd'hui.</p>
+    ${html}
+    <p style="color:#888;margin-top:22px;font-size:13px">Récap envoyé chaque vendredi vers 17 h par Débrief Terrain.</p>
+  </div>`;
+  MailApp.sendEmail({
+    to: Session.getEffectiveUser().getEmail(),
+    subject: "Débrief Terrain : récap de la semaine (" + total + " débrief" + (total > 1 ? "s" : "") + ")",
     htmlBody: corps,
     name: "Débrief Terrain",
   });

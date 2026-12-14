@@ -1,6 +1,6 @@
 // Service worker : permet l'installation et l'ouverture de l'appli sans réseau.
 // Change VERSION à chaque mise à jour des fichiers pour forcer le rafraîchissement.
-const VERSION = "v22";
+const VERSION = "v23";
 const FICHIERS = ["/", "/index.html", "/app.js", "/terrain.js", "/objections.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-180.png"];
 
 self.addEventListener("install", (e) => {
@@ -23,4 +23,25 @@ self.addEventListener("fetch", (e) => {
       .then((r) => { const copie = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copie)); return r; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match("/index.html")))
   );
+});
+
+// Notification du matin (envoyée par /api/push)
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { texte: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.titre || "Débrief Terrain", {
+    body: d.texte || "",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: { url: d.url || "/" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "/";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((liste) => {
+    const ouvert = liste.find((c) => new URL(c.url).origin === self.location.origin);
+    if (ouvert) { ouvert.focus(); return ouvert.navigate(url); }
+    return self.clients.openWindow(url);
+  }));
 });

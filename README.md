@@ -19,7 +19,7 @@ Les fiches restent sur le téléphone (stockage du navigateur). Rien n'est enreg
 | Appli installable | PWA (manifest + service worker) | « Ajouter à l'écran d'accueil » sur Android et iPhone |
 | Serveur | Une seule fonction `api/extract.js` | Garde la clé API secrète, hors du téléphone |
 | Hébergement | Vercel, offre gratuite | Déploiement depuis GitHub en un clic, HTTPS fourni (obligatoire pour le micro) |
-| IA | Claude Opus 5.5, effort bas, sortie JSON structurée | Fiable sur le français et les photos ; environ 2 à 4 centimes par débrief |
+| IA | Claude Sonnet 5.5 (variable MODELE_IA pour changer), effort bas, sortie JSON structurée | Fiable sur le français et les photos ; environ 1 centime par débrief |
 | Export | Google Apps Script collé dans ton Sheet | Gratuit, sans connexion OAuth à coder |
 
 ## Lancer sur ton ordinateur

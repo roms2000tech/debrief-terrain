@@ -122,7 +122,7 @@ export default async function handler(req, res) {
   try {
     const client = new Anthropic();
     const reponse = await client.beta.messages.parse({
-      model: "claude-opus-5-5",
+      model: process.env.MODELE_IA || "claude-sonnet-5-5", // ~2x moins cher qu'Opus 5.5
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default", // si le modèle refuse, l'API relance sur un autre modèle

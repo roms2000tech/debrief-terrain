@@ -54,12 +54,12 @@ function doGet(e) {
   }
   const f = feuille();
   const n = f.getLastRow() - 1;
-  if (n < 1) return json({ fiches: [] });
+  if (n < 1) return json({ fiches: [], objections: lireObjections() });
   const col = COLONNES.length;
   const fiches = f.getRange(2, col, n, 1).getValues()
     .map((l) => { try { return JSON.parse(l[0]); } catch (err) { return null; } })
     .filter((x) => x && x.id);
-  return json({ fiches: fiches });
+  return json({ fiches: fiches, objections: lireObjections() });
 }
 
 // Écriture : enregistrer (ajout ou mise à jour), supprimer, vider
@@ -85,6 +85,8 @@ function doPost(e) {
       if (ligne) f.deleteRow(ligne);
       supprimerNotion(demande.id);
       try { majAgenda({ id: demande.id }, false); } catch (err) { console.log(err); }
+    } else if (demande.action === "objections") {
+      proprietes().setProperty("objections", JSON.stringify(demande.objections || {}));
     } else if (demande.action === "vider") {
       if (f.getLastRow() > 1) f.deleteRows(2, f.getLastRow() - 1);
     }
@@ -428,4 +430,10 @@ function majAgenda(fiche, creer) {
   ev.addPopupReminder(0);
   p.setProperty(cle, ev.getId());
   return "créé";
+}
+
+
+// ---------- Réponses aux objections (liste par marque, modifiée dans l'appli) ----------
+function lireObjections() {
+  try { return JSON.parse(proprietes().getProperty("objections") || "null"); } catch (err) { return null; }
 }

@@ -237,3 +237,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 @media (min-width: 1000px) { .carte-tournee { height: 460px; } #tournee-liste, #autour-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; } #ecran-rue { max-width: 900px; } }
 .arret .btn, #ecran-rue .ligne .btn { width: auto; flex: none; margin: 0; }
 #ecran-rue .ligne { flex-wrap: nowrap; }
+.objection h3 { padding-right: 44px; }
+.objection .reponse { margin: 8px 0 0; color: #fff; line-height: 1.5; }
+.objection-form label { display: block; margin-bottom: 10px; }
+@media (min-width: 1000px) { #liste-objections { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; align-items: start; } #liste-objections .carte { margin: 0; } }

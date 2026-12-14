@@ -133,6 +133,20 @@
       <div id="autour-liste"></div>
     </section>
 
+    <!-- 4 bis. Réponses aux objections -->
+    <section id="ecran-objections" class="ecran">
+      <div class="ligne">
+        <h2 class="titre-ecran">Objections</h2>
+        <button id="btn-ajout-objection" class="btn secondaire petit-btn">Ajouter</button>
+      </div>
+      <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
+        <button type="button" data-filtre="Go EASY">Go EASY</button>
+        <button type="button" data-filtre="Flashbacks">Flashbacks</button>
+      </div>
+      <input id="recherche-objection" type="search" class="recherche" placeholder="Rechercher une objection" autocomplete="off">
+      <div id="liste-objections"></div>
+    </section>
+
     <!-- 4. Historique -->
     <section id="ecran-historique" class="ecran">
       <div class="ligne">
@@ -175,10 +189,12 @@
     <button data-ecran="ecran-debrief" class="actif"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Débrief</button>
     <button data-ecran="ecran-relances"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>Relances <span id="nb-relances" class="pastille" hidden></span></button>
     <button data-ecran="ecran-historique"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Fiches</button>
+    <button data-ecran="ecran-objections"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Objections</button>
     <button data-ecran="ecran-reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Réglages</button>
   </nav>
 
   <script src="/app.js"></script>
   <script src="/terrain.js"></script>
+  <script src="/objections.js"></script>
 </body>
 </html>

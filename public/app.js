@@ -977,11 +977,15 @@ async function synchro() {
       // Ne lève le marqueur que si la fiche n'a pas été re-modifiée pendant l'envoi
       stock.sauver(stock.fiches().map((f) => (ids.get(f.id) === dateMaj(f) ? { ...f, a_envoyer: false, exporte: true } : f)));
     }
+    // 2 bis. Réponses aux objections modifiées
+    const obj = typeof objectionsAEnvoyer === "function" ? objectionsAEnvoyer() : null;
+    if (obj) { await posterSheets({ action: "objections", objections: obj }); objectionsEnvoyees(); }
     // 3. Historique du Sheet (autre téléphone, réinstallation...)
     const r = await fetch(url + (url.includes("?") ? "&" : "?") + "code=" + encodeURIComponent(codeAcces()));
     const data = await r.json();
     if (data.erreur) throw new Error(data.erreur === "code" ? "le code du script n'est pas le même que celui de l'appli" : data.erreur);
     const nouvelles = fusionner(data.fiches || []);
+    if (typeof recevoirObjections === "function") recevoirObjections(data.objections);
     if (nouvelles) { toast(`${nouvelles} fiche${nouvelles > 1 ? "s" : ""} récupérée${nouvelles > 1 ? "s" : ""} du Sheet`); majPastille(); rafraichirEcran(); }
     localStorage.setItem("derniere-synchro", new Date().toISOString());
     return { total: (data.fiches || []).length };

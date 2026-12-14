@@ -510,9 +510,10 @@ function poserQuestion() {
   if (!options.length) setTimeout(() => $("q-saisie").focus(), 100);
 }
 
-function repondre(valeur) {
+function repondre(valeur, tape = false) {
   const q = questionsRestantes[questionIndex];
   if (q && valeur) ficheEnCours[q.champ] = valeur;
+  if (q && valeur && tape) noterTape(q.champ);
   sauverBrouillon();
   questionIndex++;
   poserQuestion();
@@ -522,7 +523,7 @@ function finirQuestions() {
   afficher("ecran-fiche");
 }
 $("q-choix").addEventListener("click", (e) => { const b = e.target.closest("[data-reponse]"); if (b) repondre(b.dataset.reponse); });
-$("q-form").addEventListener("submit", (e) => { e.preventDefault(); repondre($("q-saisie").value.trim()); });
+$("q-form").addEventListener("submit", (e) => { e.preventDefault(); repondre($("q-saisie").value.trim(), true); });
 $("q-passer").addEventListener("click", () => repondre(""));
 $("q-tout-passer").addEventListener("click", finirQuestions);
 
@@ -611,7 +612,8 @@ $("btn-valider").addEventListener("click", async () => {
   try { await Promise.all([validerFiche(), new Promise((r) => setTimeout(r, 600))]); } finally { envoiEnCours = false; finEnvoi(); }
 });
 async function validerFiche() {
-  const donnees = Object.fromEntries(new FormData($("form-fiche")).entries());
+  const donnees = await corrigerTapes(Object.fromEntries(new FormData($("form-fiche")).entries()));
+  if (ficheEnCours) delete ficheEnCours.champs_tapes;
   if (idEdition) {
     const fiches = stock.fiches().map((f) => {
       if (f.id !== idEdition) return f;
@@ -697,6 +699,27 @@ function majBrouillons() {
       </div>`).join("")
     : "";
 }
+// ---------- Correction d'orthographe par l'IA des champs tapés à la main ----------
+// Seulement les champs texte libres (pas téléphone, email, dates, listes).
+const TEXTE_LIBRE = BLOCS.flatMap((b) => b.champs).filter(([, , type]) => !type || type === "zone").map(([cle]) => cle);
+function noterTape(cle) {
+  if (!ficheEnCours || !TEXTE_LIBRE.includes(cle)) return;
+  ficheEnCours.champs_tapes = [...new Set([...(ficheEnCours.champs_tapes || []), cle])];
+}
+async function corrigerTapes(donnees) {
+  const cles = (ficheEnCours?.champs_tapes || []).filter((c) => String(donnees[c] || "").trim());
+  if (!cles.length || !navigator.onLine) return donnees;
+  try {
+    const delai = new Promise((_, non) => setTimeout(() => non(new Error("délai")), 8000));
+    const { champs = {} } = await Promise.race([api("/api/corriger", { champs: Object.fromEntries(cles.map((c) => [c, donnees[c]])) }), delai]);
+    for (const c of cles) if (typeof champs[c] === "string" && champs[c].trim()) donnees[c] = champs[c];
+  } catch {
+    // Pas de correction possible : on garde le texte tel quel
+  }
+  return donnees;
+}
+$("form-fiche").addEventListener("input", (e) => { if (e.target.name) noterTape(e.target.name); });
+
 // Ce qui est modifié dans la fiche est aussi gardé dans le brouillon
 $("relance-haut").addEventListener("input", () => $("form-fiche").dispatchEvent(new Event("input")));
 $("form-fiche").addEventListener("input", () => {

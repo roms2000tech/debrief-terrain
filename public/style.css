@@ -27,6 +27,8 @@ body { margin: 0; font-family: var(--corps); font-size: 16px; color: var(--doux-
 
 /* En-tête */
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; padding-top: max(14px, env(safe-area-inset-top)); background: rgba(5,5,22,.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,.06); }
+a.marque { text-decoration: none; cursor: pointer; }
+.marque-nav { display: none; }
 .marque { font-family: var(--titre); font-weight: 800; font-size: 21px; color: #fff; letter-spacing: -.02em; display: flex; align-items: center; gap: 2px; }
 .marque .fin { font-weight: 500; color: var(--doux); margin-left: 5px; }
 .logo-point { width: 9px; height: 9px; border-radius: 50%; background: var(--or); box-shadow: 0 0 12px var(--or); margin-right: 8px; }
@@ -178,8 +180,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 @media (min-width: 1000px) {
   body { padding-bottom: 0; padding-left: 240px; }
   header { display: none; }
-  nav::before { content: "Débrief"; position: absolute; top: 28px; left: 26px; font-family: var(--titre); font-weight: 800; font-size: 22px; color: #fff; letter-spacing: -.02em; }
-  nav::after { content: "Terrain"; position: absolute; top: 28px; left: 110px; font-family: var(--titre); font-weight: 500; font-size: 22px; color: var(--doux); }
+  .marque-nav { display: flex; position: absolute; top: 26px; left: 26px; font-size: 22px; }
   main { padding-top: 24px !important; }
   #relance-haut { max-width: 420px; }
   nav { top: 0; bottom: 0; left: 0; right: auto; width: 240px; max-width: none; margin: 0; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 90px 14px 20px; border-radius: 0; border: none; border-right: 1px solid var(--bord); box-shadow: none; background: rgba(8,8,30,.92); }

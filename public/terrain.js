@@ -137,7 +137,8 @@ async function ouvrirTournee() {
   $("tournee-info").textContent = "Je calcule ta tournée...";
   $("tournee-liste").innerHTML = "";
   const auj = aujourdhui();
-  const dues = relancesOuvertes().filter((f) => f.date_relance <= auj);
+  // Relances du jour + rendez-vous du jour
+  const dues = [...rdvAVenir().filter((f) => f.date_rdv === auj), ...relancesOuvertes().filter((f) => f.date_relance <= auj)];
   const [pos] = await Promise.all([positionActuelle(), coordonnees(dues)]);
   const avecLieu = dues.filter((f) => f.lat != null && !retiresTournee.has(f.id));
   const sansLieu = dues.filter((f) => f.lat == null);
@@ -146,14 +147,14 @@ async function ouvrirTournee() {
   ordre.forEach((f, k) => { km += distance(k ? ordre[k - 1] : pos || ordre[0], f); });
   $("tournee-info").textContent = ordre.length
     ? `${ordre.length} arrêt${ordre.length > 1 ? "s" : ""} · environ ${distanceFr(km)} à vol d'oiseau${pos ? " depuis ta position" : ""}${ordre.length > 10 ? " · Google Maps prend les 10 premiers" : ""}`
-    : "Aucune relance du jour avec une adresse.";
+    : "Aucune relance ni RDV du jour avec une adresse.";
   $("btn-google-maps").hidden = !ordre.length;
   $("btn-google-maps").onclick = () => window.open(lienGoogleMaps(ordre), "_blank");
   $("tournee-liste").innerHTML = ordre.map((f, k) => `<div class="carte arret">
       <span class="num-arret">${k + 1}</span>
       <div class="arret-texte"><h3>${echapper(f.etablissement || "Sans nom")}</h3>
       <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.adresse || "")}</div>
-      <div class="meta">${echapper(f.prochaine_etape || "")}</div></div>
+      <div class="meta">${rdvOuvert(f) ? "RDV" + (f.heure_rdv ? " à " + heureFr(f.heure_rdv) : "") : echapper(f.prochaine_etape || "")}</div></div>
       <button class="btn lien petit-btn" data-retirer-arret="${f.id}">Retirer</button>
     </div>`).join("")
     + (sansLieu.length ? `<p class="petit">Sans adresse, donc pas sur la carte : ${sansLieu.map((f) => echapper(f.etablissement || "Sans nom")).join(", ")}.</p>` : "")

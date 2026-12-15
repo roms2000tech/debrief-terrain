@@ -174,6 +174,12 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 .choix-marque.filtre { margin: 4px 0 16px; }
 .relance-haut { background: var(--surface); border: 1px solid var(--or); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; }
 .relance-haut label { font-weight: 600; color: var(--or); }
+.relance-haut [hidden] { display: none; }
+.rdv-haut { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+.carte-rdv { border-left: 4px solid var(--or); }
+.carte-rdv.aujourdhui { box-shadow: 0 0 0 1px var(--or); }
+.quand-rdv { font-weight: 700; font-size: 15px; margin-bottom: 2px; }
+.quand-rdv::first-letter { text-transform: uppercase; }
 .relance-carte { font-size: 13px; font-weight: 700; color: var(--or); margin-bottom: 2px; }
 
 /* ---------- Format ordinateur (écran large) ---------- */
@@ -241,3 +247,5 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 .objection .reponse { margin: 8px 0 0; color: #fff; line-height: 1.5; }
 .objection-form label { display: block; margin-bottom: 10px; }
 @media (min-width: 1000px) { #liste-objections { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; align-items: start; } #liste-objections .carte { margin: 0; } }
+.sources-debrief { justify-content: stretch; margin: 8px 0 4px; }
+.sources-debrief .btn { flex: 1; width: auto; font-size: 14px; }

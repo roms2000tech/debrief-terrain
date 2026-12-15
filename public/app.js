@@ -181,7 +181,7 @@ function arreterDictee() {
 }
 
 // Mode 2 : enregistrement puis transcription
-let enregistreur = null, morceaux = [], minuteur = null, debut = 0;
+let enregistreur = null, morceaux = [], minuteur = null, debut = 0, coupure = false;
 const DUREE_MAX = 180; // secondes
 
 async function demarrerEnregistrement() {
@@ -198,6 +198,8 @@ async function demarrerEnregistrement() {
   enregistreur.ondataavailable = (e) => e.data.size && morceaux.push(e.data);
   enregistreur.onstop = () => { flux.getTracks().forEach((t) => t.stop()); transcrire(new Blob(morceaux, { type: enregistreur.mimeType || type })); };
   enregistreur.start();
+  // iPhone : si on passe sur une autre appli, le micro est coupé. On garde ce qui a été enregistré.
+  flux.getAudioTracks().forEach((t) => (t.onended = () => { if (ecoute) { arreterEnregistrement(); coupure = true; } }));
   ecoute = true;
   debut = Date.now();
   const tic = () => {
@@ -208,6 +210,11 @@ async function demarrerEnregistrement() {
   tic();
   minuteur = setInterval(tic, 500);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !ecoute || mode !== "enregistrement" || !enregistreur) return;
+  const piste = enregistreur.stream?.getAudioTracks()[0];
+  if (enregistreur.state !== "recording" || !piste || piste.readyState === "ended" || piste.muted) { coupure = true; arreterEnregistrement(); }
+});
 function arreterEnregistrement() {
   ecoute = false;
   clearInterval(minuteur);
@@ -232,7 +239,8 @@ async function transcrire(blob) {
     const avant = $("texte").value.trim();
     $("texte").value = (avant ? avant + " " : "") + data.texte;
     localStorage.setItem("brouillon", $("texte").value);
-    $("micro-info").textContent = "";
+    $("micro-info").textContent = coupure ? "L'enregistrement s'est arrêté quand tu as quitté l'appli (limite de l'iPhone). Le début est transcrit. Pour lire tes notes, utilise plutôt « Coller mes notes »." : "";
+    coupure = false;
   } catch (err) {
     $("micro-info").textContent = "Échec de la transcription : " + err.message + ". Tu peux dicter avec le micro du clavier.";
   } finally {
@@ -240,6 +248,84 @@ async function transcrire(blob) {
     etatMicro(false, "Appuie pour dicter");
   }
 }
+
+// ---------- Notes déjà prises : coller le texte, ou importer un mémo vocal ----------
+// Sur iPhone, une appli web ne peut pas enregistrer quand on passe sur une autre appli.
+// Deux solutions : copier ses notes et les coller ici (gratuit, instantané),
+// ou enregistrer avec l'appli Dictaphone (qui marche en arrière-plan) puis importer le fichier.
+function ajouterTexte(t) {
+  const avant = $("texte").value.trim();
+  $("texte").value = (avant ? avant + "\n" : "") + t.trim();
+  localStorage.setItem("brouillon", $("texte").value);
+}
+$("btn-coller").addEventListener("click", async () => {
+  try {
+    const t = await navigator.clipboard.readText();
+    if (!t.trim()) return toast("Rien à coller : copie d'abord tes notes");
+    ajouterTexte(t);
+    toast("Notes collées");
+  } catch {
+    // Collage refusé : on place le curseur pour un collage manuel
+    $("texte").focus();
+    toast("Appuie longuement dans la zone de texte, puis Coller");
+  }
+});
+
+// Audio -> morceaux WAV 16 kHz mono de 60 s (chaque envoi reste sous la limite du serveur)
+const MORCEAU_S = 60, FREQ = 16000;
+function wav(echantillons) {
+  const buf = new ArrayBuffer(44 + echantillons.length * 2);
+  const v = new DataView(buf);
+  const ecrire = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  ecrire(0, "RIFF"); v.setUint32(4, 36 + echantillons.length * 2, true); ecrire(8, "WAVE");
+  ecrire(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, FREQ, true); v.setUint32(28, FREQ * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ecrire(36, "data"); v.setUint32(40, echantillons.length * 2, true);
+  for (let i = 0; i < echantillons.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, echantillons[i])) * 0x7fff, true);
+  return buf;
+}
+const enBase64 = (buf) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(new Blob([buf])); });
+async function decouperAudio(fichier) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  // Forme avec rappels : marche aussi sur les vieux Safari
+  const audio = await new Promise((ok, ko) => ctx.decodeAudioData(fichier, ok, () => ko(new Error("format audio non reconnu"))));
+  ctx.close?.();
+  const n = Math.ceil(audio.duration * FREQ);
+  const hors = new OfflineAudioContext(1, n, FREQ);
+  const src = hors.createBufferSource();
+  src.buffer = audio;
+  src.connect(hors.destination);
+  src.start();
+  const rendu = await hors.startRendering();
+  const donnees = rendu.getChannelData(0);
+  const morceaux = [];
+  for (let i = 0; i < donnees.length; i += MORCEAU_S * FREQ) morceaux.push(wav(donnees.subarray(i, i + MORCEAU_S * FREQ)));
+  return { morceaux, duree: audio.duration };
+}
+$("memo").addEventListener("change", async (e) => {
+  const fichier = e.target.files[0];
+  e.target.value = "";
+  if (!fichier) return;
+  if (!navigator.onLine) return ($("memo-info").textContent = "Il faut du réseau pour transcrire le mémo.");
+  const info = $("memo-info");
+  info.textContent = "Lecture du mémo...";
+  try {
+    const { morceaux, duree } = await decouperAudio(await fichier.arrayBuffer());
+    if (duree > 30 * 60) throw new Error("mémo trop long (30 min maximum)");
+    const textes = [];
+    for (let i = 0; i < morceaux.length; i++) {
+      info.textContent = `Transcription ${morceaux.length > 1 ? `${i + 1} sur ${morceaux.length}` : ""}... (${Math.round(duree / 60) || 1} min d'audio)`;
+      const d = await api("/api/transcribe", { audio: await enBase64(morceaux[i]), type: "audio/wav" });
+      if (d.texte) textes.push(d.texte);
+    }
+    if (!textes.length) throw new Error("aucune parole reconnue");
+    ajouterTexte(textes.join(" "));
+    info.textContent = "Mémo transcrit. Vérifie le texte, puis « Remplir la fiche ».";
+  } catch (err) {
+    info.textContent = "Échec : " + err.message + ".";
+  }
+});
 
 $("btn-micro").addEventListener("click", () => {
   if (mode === "clavier") { $("texte").focus(); return; }
@@ -504,37 +590,35 @@ const QUESTIONS = [
   { champ: "prochaine_etape", titre: "Quelle est la suite ?", choix: ["Rappeler", "Repasser sur place", "Caler un rendez-vous", "Envoyer un devis", "Envoyer une présentation par email", "Faire un audit gratuit"] },
   { champ: "date_relance", titre: "Quand le relancer ?", saisie: "date", choix: [["Demain", 1], ["Dans 3 jours", 3], ["Dans 1 semaine", 7], ["Dans 2 semaines", 14], ["Dans 1 mois", 30]] },
 ];
-// Rendez-vous obtenu : questions sur le RDV et sa confirmation à la place de la relance
-const RAPPELS = ["SMS la veille", "Mail la veille", "SMS le matin même", "Mail 2 jours avant", "Pas de rappel"];
+// Rendez-vous obtenu : date et heure du RDV à la place de la relance.
+// Un RDV à venir n'est pas une relance : il a sa propre liste « Rendez-vous à venir ».
 const QUESTIONS_RDV = [
   { champ: "date_rdv", titre: "C'est quand, le rendez-vous ?", saisie: "date", choix: [["Demain", 1], ["Après-demain", 2], ["Dans 3 jours", 3], ["Dans 1 semaine", 7], ["Dans 2 semaines", 14]] },
   { champ: "heure_rdv", titre: "À quelle heure ?", saisie: "time", choix: ["09:00", "10:00", "11:00", "14:00", "15:00", "17:00"] },
-  { champ: "rappel_rdv", titre: "Comment confirmer le rendez-vous ?", choix: RAPPELS, toujours: true },
 ];
 const estRdv = (f) => f.resultat === "RDV obtenu";
 const heureFr = (h) => (h ? h.replace(":", " h ").replace(/ 00$/, "") : "");
 
-// Calcule la date et le message de confirmation à partir du rappel choisi
-function appliquerRappel(f) {
-  if (!estRdv(f) || !f.date_rdv || !f.rappel_rdv) return;
-  const quand = `${dateFr(f.date_rdv)}${f.heure_rdv ? " à " + heureFr(f.heure_rdv) : ""}`;
-  if (f.rappel_rdv === "Pas de rappel") {
-    f.date_relance = f.date_rdv;
-    f.prochaine_etape = `RDV le ${quand}`;
-    return;
-  }
-  const avant = /2 jours/.test(f.rappel_rdv) ? 2 : /veille/.test(f.rappel_rdv) ? 1 : 0;
-  const d = new Date(f.date_rdv + "T12:00:00");
-  d.setDate(d.getDate() - avant);
-  f.date_relance = d.toLocaleDateString("sv-SE");
-  const sms = /SMS/.test(f.rappel_rdv);
-  f.prochaine_etape = `${sms ? "SMS" : "Mail"} de confirmation avant le RDV du ${quand}`;
+// RDV avec une date : plus de date de relance, prochaine étape = le RDV, message de confirmation prêt
+const rdvOuvert = (f) => estRdv(f) && !!f.date_rdv && !f.rdv_fait;
+const quandRdv = (f) => `${dateFr(f.date_rdv)}${f.heure_rdv ? " à " + heureFr(f.heure_rdv) : ""}`;
+function appliquerRdv(f) {
+  if (!rdvOuvert(f)) return f;
+  f.date_relance = "";
+  f.relance_faite = false;
+  f.prochaine_etape = `RDV le ${quandRdv(f)}`;
+  delete f.rappel_rdv;
   const moi = stock.reglage("prenom") || "";
   const qui = f.decideur ? " " + f.decideur : "";
-  const jour = avant === 0 ? "d'aujourd'hui" : avant === 1 ? "de demain" : "du " + dateFr(f.date_rdv);
-  f.brouillon_relance = sms
-    ? `Bonjour${qui}, c'est ${moi || "moi"}${f.marque ? " de " + f.marque : ""}. Je vous confirme notre rendez-vous ${jour}${f.heure_rdv ? " à " + heureFr(f.heure_rdv) : ""}. À très vite !`
-    : `Bonjour${qui},\n\nSuite à mon passage, je vous confirme notre rendez-vous du ${quand}.\nN'hésitez pas à me contacter si besoin.\n\nBien cordialement,\n${moi}${f.marque ? "\n" + f.marque : ""}`;
+  const message = f.telephone || !f.email
+    ? `Bonjour${qui}, c'est ${moi || "moi"}${f.marque ? " de " + f.marque : ""}. Je vous confirme notre rendez-vous du ${quandRdv(f)}. À très vite !`
+    : `Bonjour${qui},\n\nSuite à mon passage, je vous confirme notre rendez-vous du ${quandRdv(f)}.\nN'hésitez pas à me contacter si besoin.\n\nBien cordialement,\n${moi}${f.marque ? "\n" + f.marque : ""}`;
+  // On ne remplace le message que s'il n'a pas été écrit ou modifié à la main
+  if (!f.brouillon_relance || !f.confirmation_auto || f.brouillon_relance === f.confirmation_auto) {
+    f.brouillon_relance = message;
+    f.confirmation_auto = message;
+  }
+  return f;
 }
 
 let questionsRestantes = [], questionIndex = 0, questionsTotal = 0;
@@ -575,7 +659,7 @@ function repondre(valeur, tape = false) {
   if (q && valeur) ficheEnCours[q.champ] = valeur;
   if (q && valeur && tape) noterTape(q.champ);
   if (q?.champ === "suite_action") brancherSuite(valeur);
-  appliquerRappel(ficheEnCours);
+  appliquerRdv(ficheEnCours);
   sauverBrouillon();
   questionIndex++;
   poserQuestion();
@@ -607,14 +691,20 @@ $("q-tout-passer").addEventListener("click", finirQuestions);
 // ---------- Bouton « Fait » sur une relance : et maintenant ? ----------
 // Avant de passer la relance en effectuée : la suite (RDV, nouvelle relance, perdu...) et sa date.
 const SUITES = ["Rendez-vous obtenu", "Nouvelle relance", "Devis ou présentation envoyé", "Perdu, pas intéressé", "Rien de plus"];
+// Après un rendez-vous
+const SUITES_RDV = ["Signé", "Devis ou présentation envoyé", "Nouvelle relance", "RDV reporté", "Perdu, pas intéressé"];
 let suiteRelance = null;
 
 function lancerSuite(f) {
   if (!f) return;
   suiteRelance = { id: f.id, choix: "" };
   idEdition = null;
-  ficheEnCours = { ...f, suite_action: "", date_rdv: "", heure_rdv: "", rappel_rdv: "" };
-  questionsRestantes = [{ champ: "suite_action", titre: "Relance faite ! Et maintenant ?", choix: SUITES, toujours: true }];
+  const rdv = rdvOuvert(f);
+  suiteRelance.rdv = rdv;
+  ficheEnCours = { ...f, suite_action: "", ...(rdv ? {} : { date_rdv: "", heure_rdv: "" }) };
+  questionsRestantes = [rdv
+    ? { champ: "suite_action", titre: "Rendez-vous fait ! Et maintenant ?", choix: SUITES_RDV, toujours: true }
+    : { champ: "suite_action", titre: "Relance faite ! Et maintenant ?", choix: SUITES, toujours: true }];
   questionsTotal = 1;
   questionIndex = 0;
   afficher("ecran-questions");
@@ -626,10 +716,12 @@ function brancherSuite(choix) {
   const qDate = QUESTIONS.find((q) => q.champ === "date_relance");
   const suivantes = {
     "Rendez-vous obtenu": QUESTIONS_RDV,
+    "RDV reporté": QUESTIONS_RDV.map((q) => ({ ...q, toujours: true, titre: q.champ === "date_rdv" ? "Reporté à quand ?" : q.titre })),
     "Nouvelle relance": [{ ...QUESTIONS.find((q) => q.champ === "prochaine_etape"), toujours: true }, { ...qDate, toujours: true }],
     "Devis ou présentation envoyé": [{ ...qDate, titre: "Quand relancer pour le devis ?", toujours: true }],
   }[choix] || [];
   if (choix === "Rendez-vous obtenu") ficheEnCours.resultat = "RDV obtenu";
+  if (choix === "Rendez-vous obtenu" || choix === "RDV reporté") { ficheEnCours.date_rdv = ""; ficheEnCours.heure_rdv = ""; }
   if (choix === "Nouvelle relance" || choix === "Devis ou présentation envoyé") ficheEnCours.date_relance = "";
   questionsRestantes.push(...suivantes);
   questionsTotal = questionsRestantes.length;
@@ -639,13 +731,24 @@ function terminerSuite() {
   const f = ficheEnCours;
   const choix = suiteRelance.choix;
   const maintenant = new Date().toISOString();
-  const maj = { ...f, modifie_le: maintenant, relance_faite_le: maintenant, a_envoyer: true };
+  const etaitRdv = suiteRelance.rdv;
+  const maj = { ...f, modifie_le: maintenant, a_envoyer: true };
+  if (etaitRdv) maj.rdv_fait_le = maintenant; else maj.relance_faite_le = maintenant;
   delete maj.suite_action;
-  if (choix === "Rendez-vous obtenu") {
+  // Le RDV a eu lieu : il sort des rendez-vous à venir (sauf s'il est reporté)
+  if (etaitRdv && choix !== "RDV reporté") maj.rdv_fait = true;
+  if (choix === "Rendez-vous obtenu" || choix === "RDV reporté") {
     maj.resultat = "RDV obtenu";
     maj.interet = "chaud";
-    if (!maj.rappel_rdv && maj.date_rdv) { maj.date_relance = maj.date_rdv; maj.prochaine_etape = `RDV le ${dateFr(maj.date_rdv)}${maj.heure_rdv ? " à " + heureFr(maj.heure_rdv) : ""}`; }
-    maj.relance_faite = !maj.date_relance;
+    maj.rdv_fait = false;
+    appliquerRdv(maj);
+    maj.relance_faite = true;
+  } else if (choix === "Signé") {
+    maj.resultat = "Signé";
+    maj.interet = "chaud";
+    maj.prochaine_etape = "Client signé";
+    maj.date_relance = "";
+    maj.relance_faite = true;
   } else if (choix === "Nouvelle relance") {
     maj.resultat = "À rappeler";
     maj.relance_faite = !maj.date_relance;
@@ -662,18 +765,22 @@ function terminerSuite() {
   } else {
     maj.relance_faite = true;
   }
-  maj.suivi = [...(f.suivi || []), { le: maintenant, action: choix || "Relance faite" }];
+  maj.suivi = [...(f.suivi || []), { le: maintenant, action: (etaitRdv ? "Après le RDV : " : "") + (choix || "Relance faite") }];
   stock.sauver(stock.fiches().map((x) => (x.id === suiteRelance.id ? maj : x)));
   suiteRelance = null;
   ficheEnCours = null;
-  toast(choix === "Perdu, pas intéressé" ? "Passé en perdu" : maj.relance_faite ? "Relance faite" : "Relance faite, prochaine le " + dateFr(maj.date_relance));
+  toast(choix === "Perdu, pas intéressé" ? "Passé en perdu"
+    : choix === "Signé" ? "Bravo, client signé !"
+    : rdvOuvert(maj) ? "Rendez-vous le " + quandRdv(maj)
+    : maj.date_relance && !maj.relance_faite ? "Prochaine relance le " + dateFr(maj.date_relance)
+    : etaitRdv ? "Rendez-vous fait" : "Relance faite");
   rendreRelances();
   majPastille();
   synchroniser();
   afficher("ecran-relances");
 }
 
-const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Non précisé"];
+const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Signé", "Non précisé"];
 const BLOCS = [
   { titre: "Résultat de la visite", ouvert: true, champs: [["marque", "Marque (pipeline Notion)", MARQUES], ["resultat", "Résultat", RESULTATS]] },
   { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Type d'entreprise", TYPES_ENTREPRISE], ["meilleur_moment", "Meilleur jour pour repasser", "date"]] },
@@ -681,7 +788,7 @@ const BLOCS = [
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
   { titre: "Besoin et qualification", champs: [["besoin", "Problème exprimé", "zone"], ["gain_attendu", "Ce qu'il y gagnerait", "zone"], ["urgence", "Urgence", ["haute", "moyenne", "faible", "inconnue"]], ["budget", "Budget évoqué"], ["delai_decision", "Délai de décision"]] },
   { titre: "Échange", champs: [["offre", "Offre présentée"], ["objection", "Objections", "zone"], ["reponse_objection", "Ta réponse", "zone"], ["signaux_achat", "Signaux d'achat", "zone"]] },
-  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["date_rdv", "Date du rendez-vous", "date"], ["heure_rdv", "Heure du rendez-vous", "time"], ["rappel_rdv", "Confirmation du RDV", ["", ...RAPPELS]], ["prochaine_etape", "Prochaine étape"], ["brouillon_relance", "Message de relance", "zone"], ["resume", "Résumé", "zone"]] },
+  { titre: "Suite", ouvert: true, champs: [["interet", "Intérêt", ["chaud", "tiède", "froid", "inconnu"]], ["prochaine_etape", "Prochaine étape"], ["brouillon_relance", "Message (relance ou confirmation du RDV)", "zone"], ["resume", "Résumé", "zone"]] },
 ];
 
 // Infos clés d'une prospection réussie : on signale celles qui manquent
@@ -694,7 +801,7 @@ const CLES = [
   ["budget", "budget"],
   ["delai_decision", "délai de décision"],
   ["prochaine_etape", "prochaine étape"],
-  ["date_relance", "date de relance"],
+  ["date_relance", "date de relance ou du RDV", (v, f) => v || f.date_rdv || f.resultat === "Signé"],
 ];
 function infosManquantes(f) {
   if (f.resultat === "Absent") return [];
@@ -714,13 +821,22 @@ function rendreFormulaire(f, toutOuvert = false) {
   const manque = infosManquantes(f);
   $("infos-manquantes").hidden = !manque.length;
   $("infos-manquantes").innerHTML = manque.length ? `<strong>À demander la prochaine fois :</strong> ${manque.join(", ")}` : "";
-  // Date de relance tout en haut de l'écran (rattachée au formulaire par l'attribut form)
-  $("relance-haut").innerHTML = rendreChamp(["date_relance", "Date de relance", "date"], f).replace("<input ", '<input form="form-fiche" ');
+  // Tout en haut : date de relance, ou date et heure du RDV si RDV obtenu (rattachées au formulaire par l'attribut form)
+  const dansForm = (html) => html.replace("<input ", '<input form="form-fiche" ');
+  $("relance-haut").innerHTML = `<div data-pour="relance">${dansForm(rendreChamp(["date_relance", "Date de relance", "date"], f))}</div>
+    <div data-pour="rdv" class="rdv-haut">${dansForm(rendreChamp(["date_rdv", "Date du RDV", "date"], f))}${dansForm(rendreChamp(["heure_rdv", "Heure", "time"], f))}</div>`;
   $("form-fiche").innerHTML = BLOCS.map((b, i) => `<details class="bloc" ${b.ouvert || toutOuvert ? "open" : ""}>
       <summary><span class="num">${i + 1}</span>${b.titre}</summary>
       <div class="contenu">${b.champs.map((c) => rendreChamp(c, f)).join("")}</div>
     </details>`).join("");
+  basculerHaut(f.resultat);
 }
+function basculerHaut(resultat) {
+  const rdv = resultat === "RDV obtenu";
+  document.querySelector('#relance-haut [data-pour="relance"]').hidden = rdv;
+  document.querySelector('#relance-haut [data-pour="rdv"]').hidden = !rdv;
+}
+$("form-fiche").addEventListener("change", (e) => { if (e.target.name === "resultat") basculerHaut(e.target.value); });
 
 // Modification d'une fiche déjà enregistrée
 let idEdition = null;
@@ -779,7 +895,9 @@ async function validerFiche() {
       if (donnees.adresse !== undefined && donnees.adresse !== f.adresse) { delete maj.lat; delete maj.lon; delete maj.adresse_auto; }
       // Nouvelle date de relance : la relance redevient à faire
       if (donnees.date_relance !== f.date_relance) maj.relance_faite = false;
-      return maj;
+      // Nouvelle date de RDV : le RDV redevient à venir
+      if (donnees.date_rdv && (donnees.date_rdv !== f.date_rdv || donnees.heure_rdv !== f.heure_rdv)) maj.rdv_fait = false;
+      return appliquerRdv(maj);
     });
     stock.sauver(fiches);
     const retour = ecranRetour;
@@ -807,6 +925,8 @@ async function validerFiche() {
       a_envoyer: true,
     };
     if (nouveau.date_relance && nouveau.date_relance !== doublon.date_relance) fusion.relance_faite = false;
+    if (nouveau.date_rdv) fusion.rdv_fait = false;
+    appliquerRdv(fusion);
     stock.sauver(stock.fiches().map((x) => (x.id === doublon.id ? fusion : x)));
     supprimerBrouillon(ficheEnCours.id_brouillon);
     viderDebrief();
@@ -827,6 +947,7 @@ async function validerFiche() {
     relance_faite: false,
     a_envoyer: true,
   };
+  appliquerRdv(fiche);
   const fiches = stock.fiches();
   fiches.unshift(fiche);
   stock.sauver(fiches);
@@ -1017,11 +1138,37 @@ function carteRelance(f, enRetard) {
 }
 
 function relancesOuvertes() {
-  return stock.fiches().filter((f) => f.date_relance && !f.relance_faite);
+  return stock.fiches().filter((f) => f.date_relance && !f.relance_faite && !rdvOuvert(f));
+}
+function rdvAVenir() {
+  return stock.fiches().filter(rdvOuvert).sort((a, b) => (a.date_rdv + (a.heure_rdv || "")).localeCompare(b.date_rdv + (b.heure_rdv || "")));
+}
+function carteRdv(f) {
+  const auj = aujourdhui();
+  const msg = f.brouillon_relance || "";
+  const tel = (f.telephone || "").replace(/[^\d+]/g, "");
+  const passe = f.date_rdv < auj;
+  const jour = new Date(f.date_rdv + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const actions = [];
+  if (tel) actions.push(`<a href="sms:${tel}?&body=${encodeURIComponent(msg)}">Confirmer par SMS</a>`, `<a href="tel:${tel}">Appeler</a>`);
+  else if (f.email) actions.push(`<a href="mailto:${encodeURIComponent(f.email)}?subject=${encodeURIComponent("Confirmation de notre rendez-vous")}&body=${encodeURIComponent(msg)}">Confirmer par email</a>`);
+  if (f.adresse) actions.push(`<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(f.adresse)}" target="_blank" rel="noopener">Y aller</a>`);
+  actions.push(`<button data-agenda="${f.id}">Google Agenda</button>`);
+  actions.push(`<button data-fait="${f.id}">RDV fait</button>`);
+  return `<div class="carte carte-rdv ${f.date_rdv === auj ? "aujourdhui" : ""} ${passe ? "retard" : ""}" data-ouvrir="${f.id}">
+    <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
+    <div class="quand-rdv">${f.date_rdv === auj ? "Aujourd'hui" : jour}${f.heure_rdv ? ` · <span class="or">${heureFr(f.heure_rdv)}</span>` : ""}${passe ? " (passé, dis-moi comment ça s'est passé)" : ""}</div>
+    <h3>${echapper(f.etablissement || "Sans nom")}</h3>
+    <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.decideur)}${f.role ? ", " + echapper(f.role) : ""}${f.adresse ? " · " + echapper(f.adresse) : ""}</div>
+    ${f.besoin ? `<div class="meta">Besoin : ${echapper(f.besoin)}</div>` : ""}
+    <div class="actions">${actions.join("")}</div>
+  </div>`;
 }
 
 function rendreRelances() {
   const auj = aujourdhui();
+  const rdv = rdvAVenir().filter(duFiltre);
+  $("liste-rdv").innerHTML = rdv.length ? rdv.map(carteRdv).join("") : `<p class="vide">Aucun rendez-vous à venir.</p>`;
   const ouvertes = relancesOuvertes().filter(duFiltre).sort((a, b) => a.date_relance.localeCompare(b.date_relance));
   const dues = ouvertes.filter((f) => f.date_relance <= auj);
   const avenir = ouvertes.filter((f) => f.date_relance > auj);
@@ -1030,7 +1177,7 @@ function rendreRelances() {
 }
 
 function majPastille() {
-  const n = relancesOuvertes().filter((f) => f.date_relance <= aujourdhui()).length;
+  const n = relancesOuvertes().filter((f) => f.date_relance <= aujourdhui()).length + rdvAVenir().filter((f) => f.date_rdv <= aujourdhui()).length;
   $("nb-relances").hidden = n === 0;
   $("nb-relances").textContent = n;
   // Pastille sur l'icône de l'appli installée, si le téléphone le permet
@@ -1044,22 +1191,25 @@ async function ajouterAgenda(f, btn) {
   if (url && navigator.onLine) {
     const fin = boutonEnCours(btn, "Ajout...");
     try {
-      const champs = ["id", "etablissement", "marque", "decideur", "role", "telephone", "email", "adresse", "prochaine_etape", "brouillon_relance", "date_relance", "relance_faite"];
+      const champs = ["id", "etablissement", "marque", "resultat", "decideur", "role", "telephone", "email", "adresse", "prochaine_etape", "brouillon_relance", "date_relance", "relance_faite", "date_rdv", "heure_rdv", "rdv_fait"];
       const fiche = Object.fromEntries(champs.map((c) => [c, f[c] || ""]));
       const r = await fetch(url + (url.includes("?") ? "&" : "?") + "code=" + encodeURIComponent(codeAcces()) + "&action=agenda&fiche=" + encodeURIComponent(JSON.stringify(fiche)));
       const d = await r.json();
-      if (d.ok) return toast(d.ok === "mis à jour" ? "Rendez-vous mis à jour dans Google Agenda" : "Ajouté à ton Google Agenda, " + dateFr(f.date_relance) + " à 9 h");
+      if (d.ok) return toast(d.ok === "mis à jour" ? "Mis à jour dans Google Agenda" : "Ajouté à ton Google Agenda, " + (rdvOuvert(f) ? quandRdv(f) : dateFr(f.date_relance) + " à 9 h"));
     } catch {
       // on passe au lien Google Agenda
     } finally {
       fin();
     }
   }
-  const d = f.date_relance.replace(/-/g, "");
+  const rdv = rdvOuvert(f);
+  const d = (rdv ? f.date_rdv : f.date_relance).replace(/-/g, "");
+  const h = rdv && f.heure_rdv ? f.heure_rdv.replace(":", "") : "0900";
+  const hFin = rdv ? String(Number(h.slice(0, 2)) + 1).padStart(2, "0") + h.slice(2) : "0915";
   const params = new URLSearchParams({
     action: "TEMPLATE",
-    text: "Relancer " + (f.etablissement || "prospect") + (f.marque ? " (" + f.marque + ")" : ""),
-    dates: `${d}T090000/${d}T091500`,
+    text: (rdv ? "RDV " : "Relancer ") + (f.etablissement || "prospect") + (f.marque ? " (" + f.marque + ")" : ""),
+    dates: `${d}T${h}00/${d}T${hFin}00`,
     ctz: "Europe/Paris",
     details: [f.decideur, f.telephone, f.prochaine_etape, "", f.brouillon_relance].filter((x) => x !== undefined).join("\n"),
     location: f.adresse || "",
@@ -1133,7 +1283,7 @@ function rendreFiches() {
   $("liste-fiches").innerHTML = fiches.length
     ? fiches.map((f) => `<div class="carte" data-ouvrir="${f.id}">
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
-        ${f.date_relance ? `<div class="relance-carte">Relance : ${dateFr(f.date_relance)}${f.relance_faite ? " (faite)" : ""}</div>` : ""}
+        ${estRdv(f) && f.date_rdv ? `<div class="relance-carte">RDV : ${quandRdv(f)}${f.rdv_fait ? " (fait)" : ""}</div>` : f.date_relance ? `<div class="relance-carte">Relance : ${dateFr(f.date_relance)}${f.relance_faite ? " (faite)" : ""}</div>` : ""}
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
         ${doublons.has(f.id) ? `<span class="tag tag-doublon">Doublon</span>` : ""}${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
@@ -1302,6 +1452,10 @@ window.addEventListener("online", miseAJour);
 window.addEventListener("offline", majFile);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && codeSession) miseAJour(); });
 
+if (!localStorage.getItem("migration-rdv")) {
+  stock.sauver(stock.fiches().map((f) => (rdvOuvert(f) && f.date_relance ? { ...appliquerRdv({ ...f }), a_envoyer: true } : f)));
+  localStorage.setItem("migration-rdv", "1");
+}
 localStorage.removeItem("code-acces"); // ancienne version : le code n'est plus gardé
 majPastille();
 majFile();

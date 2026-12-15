@@ -115,6 +115,10 @@ function echapperHtml(s) {
   return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+// Un RDV à venir n'est pas une relance : il a sa date et son heure (date_rdv, heure_rdv)
+function rdvOuvert(x) { return x.resultat === "RDV obtenu" && !!x.date_rdv && !x.rdv_fait; }
+function heureFr(h) { return h ? String(h).replace(":", " h ").replace(/ 00$/, "") : ""; }
+
 function toutesLesFiches() {
   const f = feuille();
   const n = f.getLastRow() - 1;
@@ -127,12 +131,18 @@ function envoyerRelancesDuJour(essai) {
   const fiches = toutesLesFiches();
   const auj = Utilities.formatDate(new Date(), FUSEAU, "yyyy-MM-dd");
   const dues = fiches
-    .filter((x) => x.date_relance && x.date_relance <= auj && !x.relance_faite)
+    .filter((x) => x.date_relance && x.date_relance <= auj && !x.relance_faite && !rdvOuvert(x))
     .sort((a, b) => a.date_relance.localeCompare(b.date_relance));
-  if (!dues.length && essai !== true) return;
-  if (dues.length) {
-    try { notifierRelances(dues); } catch (err) { console.log("Notification : " + err); }
+  const rdvJour = fiches.filter((x) => rdvOuvert(x) && x.date_rdv === auj)
+    .sort((a, b) => String(a.heure_rdv || "").localeCompare(String(b.heure_rdv || "")));
+  if (!dues.length && !rdvJour.length && essai !== true) return;
+  if (dues.length || rdvJour.length) {
+    try { notifierMatin(dues, rdvJour); } catch (err) { console.log("Notification : " + err); }
   }
+  const blocRdv = rdvJour.map((x) => `<div style="border:1px solid #f0be22;border-radius:12px;padding:12px 14px;margin:0 0 10px">
+      <div style="font-size:17px;font-weight:700">${x.heure_rdv ? heureFr(x.heure_rdv) + " · " : ""}${echapperHtml(x.etablissement || "Sans nom")}</div>
+      <div style="color:#555;margin-top:4px">${echapperHtml(x.decideur)}${x.telephone ? " · " + echapperHtml(x.telephone) : ""}${x.adresse ? " · " + echapperHtml(x.adresse) : ""}</div>
+    </div>`).join("");
 
   const cartes = dues.map((x) => {
     const tel = String(x.telephone || "").replace(/[^\d+]/g, "");
@@ -150,13 +160,16 @@ function envoyerRelancesDuJour(essai) {
     </div>`;
   }).join("");
 
-  const titre = dues.length
-    ? `${dues.length} relance${dues.length > 1 ? "s" : ""} aujourd'hui`
-    : "Email de relances activé (aucune relance aujourd'hui)";
+  const parties = [];
+  if (rdvJour.length) parties.push(`${rdvJour.length} RDV`);
+  if (dues.length) parties.push(`${dues.length} relance${dues.length > 1 ? "s" : ""}`);
+  const titre = parties.length ? parties.join(" et ") + " aujourd'hui" : "Email du matin activé (rien aujourd'hui)";
   const corps = `<div style="font-family:Arial,sans-serif;max-width:560px">
     <h2 style="margin:0 0 6px">${titre}</h2>
     <p style="color:#555;margin:0 0 16px">Pense à appuyer sur « Fait » dans l'appli après chaque relance.</p>
-    ${cartes || "<p>Tu recevras cet email chaque matin vers 8 h quand il y a des prospects à relancer.</p>"}
+    ${blocRdv ? `<h3 style="margin:0 0 8px">Rendez-vous du jour</h3>${blocRdv}` : ""}
+    ${cartes ? `${blocRdv ? `<h3 style="margin:16px 0 8px">Relances</h3>` : ""}${cartes}` : ""}
+    ${!cartes && !blocRdv ? "<p>Tu recevras cet email chaque matin vers 8 h quand il y a des RDV ou des prospects à relancer.</p>" : ""}
   </div>`;
   MailApp.sendEmail({
     to: Session.getEffectiveUser().getEmail(),
@@ -181,13 +194,22 @@ function ajouterAbonnement(ab) {
   proprietes().setProperty("push_abonnements", JSON.stringify(liste.slice(0, 5)));
 }
 
-function notifierRelances(dues) {
+function notifierMatin(dues, rdvJour) {
+  rdvJour = rdvJour || [];
   const noms = dues.map((x) => x.etablissement || "Prospect sans nom");
-  const titre = dues.length === 1 ? noms[0] + " à relancer" : dues.length + " prospects à relancer";
-  const texte = dues.length === 1
-    ? [dues[0].marque || "Go EASY", dues[0].prochaine_etape].filter(Boolean).join(" · ")
-    : noms.slice(0, 4).join(", ") + (noms.length > 4 ? " et " + (noms.length - 4) + " autre" + (noms.length > 5 ? "s" : "") : "");
-  return envoyerPush(titre, texte, "/?ecran=relances");
+  const lignes = [];
+  let titre;
+  if (rdvJour.length) {
+    titre = rdvJour.length === 1 ? "RDV aujourd'hui : " + (rdvJour[0].etablissement || "prospect") + (rdvJour[0].heure_rdv ? " à " + heureFr(rdvJour[0].heure_rdv) : "") : rdvJour.length + " RDV aujourd'hui";
+    if (rdvJour.length > 1) lignes.push(rdvJour.map((x) => (x.heure_rdv ? heureFr(x.heure_rdv) + " " : "") + (x.etablissement || "")).join(", "));
+    if (dues.length) lignes.push(dues.length === 1 ? noms[0] + " à relancer" : dues.length + " prospects à relancer");
+  } else {
+    titre = dues.length === 1 ? noms[0] + " à relancer" : dues.length + " prospects à relancer";
+    lignes.push(dues.length === 1
+      ? [dues[0].marque || "Go EASY", dues[0].prochaine_etape].filter(Boolean).join(" · ")
+      : noms.slice(0, 4).join(", ") + (noms.length > 4 ? " et " + (noms.length - 4) + " autre" + (noms.length > 5 ? "s" : "") : ""));
+  }
+  return envoyerPush(titre, lignes.join(" · "), "/?ecran=relances");
 }
 
 function envoyerPush(titre, texte, url) {
@@ -239,7 +261,7 @@ function recapSemaine(maintenant) {
   return ["Go EASY", "Flashbacks"].map((marque) => {
     const m = fiches.filter((x) => (x.marque || "Go EASY") === marque);
     const deb = m.filter((x) => dans(x.cree_le));
-    const ouvertes = m.filter((x) => x.date_relance && !x.relance_faite);
+    const ouvertes = m.filter((x) => x.date_relance && !x.relance_faite && !rdvOuvert(x));
     return {
       marque: marque,
       debriefs: deb.length,
@@ -247,6 +269,8 @@ function recapSemaine(maintenant) {
       chauds: deb.filter((x) => x.interet === "chaud").length,
       relancesFaites: m.filter((x) => dans(x.relance_faite_le)).length,
       retard: ouvertes.filter((x) => x.date_relance < auj).sort((a, b) => a.date_relance.localeCompare(b.date_relance)),
+      rdvFaits: m.filter((x) => dans(x.rdv_fait_le)).length,
+      rdvAVenir: m.filter((x) => rdvOuvert(x) && x.date_rdv >= auj && x.date_rdv <= finSuivante).sort((a, b) => (a.date_rdv + (a.heure_rdv || "")).localeCompare(b.date_rdv + (b.heure_rdv || ""))),
       prochaine: ouvertes.filter((x) => x.date_relance >= lundiSuivant && x.date_relance <= finSuivante).sort((a, b) => a.date_relance.localeCompare(b.date_relance)),
       debut: debut,
     };
@@ -264,8 +288,10 @@ function envoyerRecapVendredi() {
         <tr><td style="padding:2px 16px 2px 0">Débriefs</td><td><b>${b.debriefs}</b></td></tr>
         <tr><td style="padding:2px 16px 2px 0">RDV obtenus</td><td><b>${b.rdv}</b> (taux ${taux})</td></tr>
         <tr><td style="padding:2px 16px 2px 0">Prospects chauds</td><td><b>${b.chauds}</b></td></tr>
+        <tr><td style="padding:2px 16px 2px 0">RDV faits</td><td><b>${b.rdvFaits}</b></td></tr>
         <tr><td style="padding:2px 16px 2px 0">Relances faites</td><td><b>${b.relancesFaites}</b></td></tr>
       </table>
+      ${b.rdvAVenir.length ? `<p style="margin:10px 0 4px"><b>Rendez-vous à venir</b></p><ul style="margin:0">${b.rdvAVenir.map((x) => `<li>${dateFr(x.date_rdv)}${x.heure_rdv ? " à " + heureFr(x.heure_rdv) : ""} · ${echapperHtml(x.etablissement || "Sans nom")}</li>`).join("")}</ul>` : ""}
       ${b.retard.length ? `<p style="color:#d64532;margin:10px 0 4px"><b>${b.retard.length} relance${b.retard.length > 1 ? "s" : ""} en retard</b></p><ul style="margin:0">${b.retard.map((x) => ligne(x, true)).join("")}</ul>` : `<p style="color:#2a8a4a;margin:10px 0 4px">Aucune relance en retard.</p>`}
       ${b.prochaine.length ? `<p style="margin:10px 0 4px"><b>Semaine prochaine : ${b.prochaine.length} relance${b.prochaine.length > 1 ? "s" : ""}</b></p><ul style="margin:0">${b.prochaine.map((x) => ligne(x, true)).join("")}</ul>` : ""}`;
   }).join("");
@@ -331,7 +357,10 @@ function titreBloc(t) {
 // Résultat et intérêt de l'appli -> étape du pipeline et statut Notion
 function etapeEtStatut(x) {
   const props = {};
-  if (x.resultat === "RDV obtenu") {
+  if (x.resultat === "Signé") {
+    props["Étape pipeline"] = { select: { name: "6 · Gagné" } };
+    props["Statut"] = { select: { name: "✅ Signé" } };
+  } else if (x.resultat === "RDV obtenu") {
     props["Étape pipeline"] = { select: { name: "3 · R1 Qualification" } };
     props["Statut"] = { select: { name: "⚡ Chaud" } };
   } else if (x.resultat === "Pas intéressé") {
@@ -368,17 +397,23 @@ function commentaireNotion(x) {
 
 // Champs tenus à jour par l'appli à chaque modification
 function proprietesCommunes(x) {
-  return {
+  const p = {
     "Établissement": { title: [{ text: { content: String(x.etablissement || "Sans nom").slice(0, 2000) } }] },
     "Infos / Contact": texteNotion(contactNotion(x)),
     "Téléphone": { phone_number: x.telephone || null },
     "Email": { email: x.email || null },
     "Ville / Dept": texteNotion(x.adresse),
-    "Prochaine action": texteNotion(x.relance_faite ? "" : x.prochaine_etape),
-    // Relance faite : la date est vidée, la fiche sort de « À relancer aujourd'hui »
-    "Date prochaine action": dateNotion(x.relance_faite ? "" : x.date_relance),
+    "Prochaine action": texteNotion(rdvOuvert(x) ? x.prochaine_etape : x.relance_faite ? "" : x.prochaine_etape),
+    // Relance faite : la date est vidée, la fiche sort de « À relancer aujourd'hui ».
+    // RDV à venir : pas de date de relance, la date et l'heure vont dans « RDV prévu ».
+    "Date prochaine action": dateNotion(x.relance_faite || rdvOuvert(x) ? "" : x.date_relance),
     "Commentaire": texteNotion(commentaireNotion(x)),
   };
+  if (x.resultat === "RDV obtenu" && /^\d{4}-\d{2}-\d{2}$/.test(x.date_rdv || "")) {
+    p["RDV prévu"] = { date: { start: x.date_rdv + (/^\d{2}:\d{2}$/.test(x.heure_rdv || "") ? "T" + x.heure_rdv + ":00" : ""), time_zone: /^\d{2}:\d{2}$/.test(x.heure_rdv || "") ? FUSEAU : null } };
+    p["Résultat RDV"] = { select: { name: x.rdv_fait ? "En attente" : "RDV confirmé" } };
+  }
+  return p;
 }
 
 function corpsPage(x) {
@@ -529,15 +564,18 @@ function majAgenda(fiche, creer) {
   const cal = agenda();
   let ev = null;
   if (idEv) { try { ev = cal.getEventById(idEv); } catch (err) { ev = null; } }
-  if (!fiche.date_relance || fiche.relance_faite) {
+  const rdv = rdvOuvert(fiche);
+  if (!rdv && (!fiche.date_relance || fiche.relance_faite)) {
     if (ev) ev.deleteEvent();
     if (idEv) p.deleteProperty(cle);
     return "retiré";
   }
-  const d = String(fiche.date_relance).split("-").map(Number);
-  const debut = new Date(d[0], d[1] - 1, d[2], 9, 0);
-  const fin = new Date(d[0], d[1] - 1, d[2], 9, 15);
-  const titre = "Relancer " + (fiche.etablissement || "prospect") + (fiche.marque ? " (" + fiche.marque + ")" : "");
+  // RDV : à son heure, 1 h ; relance : 9 h, 15 min
+  const d = String(rdv ? fiche.date_rdv : fiche.date_relance).split("-").map(Number);
+  const hm = rdv && /^\d{2}:\d{2}$/.test(fiche.heure_rdv || "") ? fiche.heure_rdv.split(":").map(Number) : [9, 0];
+  const debut = new Date(d[0], d[1] - 1, d[2], hm[0], hm[1]);
+  const fin = new Date(debut.getTime() + (rdv ? 60 : 15) * 60000);
+  const titre = (rdv ? "RDV " : "Relancer ") + (fiche.etablissement || "prospect") + (fiche.marque ? " (" + fiche.marque + ")" : "");
   const description = [
     fiche.decideur ? "Contact : " + fiche.decideur + (fiche.role ? ", " + fiche.role : "") : "",
     fiche.telephone ? "Tél : " + fiche.telephone : "",

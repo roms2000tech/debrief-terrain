@@ -416,9 +416,21 @@ function proprietesCommunes(x) {
   return p;
 }
 
+// Texte long découpé en paragraphes (Notion limite à 2000 caractères par bloc)
+function paragraphes(t) {
+  const out = [];
+  String(t || "").split(/\n{2,}/).forEach((morceau) => {
+    for (let i = 0; i < morceau.length; i += 1900) out.push(paragraphe(morceau.slice(i, i + 1900)));
+  });
+  return out;
+}
+
 function corpsPage(x) {
   const jour = String(x.cree_le || "").slice(0, 10).split("-").reverse().join("/");
   const blocs = [titreBloc("Prospection terrain du " + jour + " (Débrief Terrain)")];
+  // Contexte d'abord : tes notes telles quelles (ou la synthèse complète si dicté)
+  const contexte = x.contexte || x.debrief;
+  if (contexte) { blocs.push(titreBloc("Contexte")); paragraphes(contexte).forEach((b) => blocs.push(b)); blocs.push(titreBloc("Fiche")); }
   [
     ["Résultat", x.resultat], ["Activité", x.activite], ["Taille", x.taille],
     ["Besoin", x.besoin], ["Ce qu'il y gagnerait", x.gain_attendu], ["Urgence", x.urgence],
@@ -426,13 +438,13 @@ function corpsPage(x) {
     ["Offre présentée", x.offre], ["Objections", x.objection], ["Ma réponse", x.reponse_objection], ["Signaux d'achat", x.signaux_achat],
     ["Message de relance prêt", x.brouillon_relance],
   ].forEach(([k, v]) => { if (v && v !== "inconnu" && v !== "inconnue") blocs.push(paragraphe(k + " : " + v)); });
-  if (x.debrief) blocs.push(paragraphe("Débrief dicté : " + x.debrief));
+  if (x.debrief && x.debrief !== contexte) blocs.push(paragraphe("Transcription brute : " + x.debrief));
   return blocs.slice(0, 90);
 }
 
 // Ce que la carte Notion contient déjà (longueur du débrief, nombre de suivis)
 function etatNotion(x) {
-  return { d: String(x.debrief || "").length, s: (x.suivi || []).length };
+  return { d: String(x.debrief || "").length, c: String(x.contexte || "").length, s: (x.suivi || []).length };
 }
 
 // Blocs à ajouter en bas de la carte : la partie nouvelle du débrief et les nouveaux suivis
@@ -442,11 +454,18 @@ function nouveautes(x, memo) {
   const debrief = String(x.debrief || "");
   // Anciennes cartes sans mémoire : on repart du dernier séparateur de fusion
   const depuis = memo.d !== undefined ? memo.d : (debrief.lastIndexOf("\n---\n") >= 0 ? debrief.lastIndexOf("\n---\n") : debrief.length);
-  if (debrief.length > depuis) {
-    const neuf = debrief.slice(depuis).replace(/^\s*-*\s*/, "").trim();
+  // Nouvelle visite : le contexte ajouté depuis le dernier envoi (sinon le débrief)
+  const contexte = String(x.contexte || "");
+  let neufContexte = "";
+  if (contexte) {
+    const depuisC = memo.c !== undefined ? memo.c : (contexte.lastIndexOf("\n---\n") >= 0 ? contexte.lastIndexOf("\n---\n") : contexte.length);
+    if (contexte.length > depuisC) neufContexte = contexte.slice(depuisC).replace(/^\s*-*\s*/, "").trim();
+  }
+  if (debrief.length > depuis || neufContexte) {
+    const neuf = neufContexte || debrief.slice(depuis).replace(/^\s*-*\s*/, "").trim();
     if (neuf) {
       blocs.push(titreBloc("Nouvelle visite du " + jour + " (Débrief Terrain)"));
-      blocs.push(paragraphe("Débrief dicté : " + neuf));
+      paragraphes(neuf).forEach((b) => blocs.push(b));
       if (x.prochaine_etape) blocs.push(paragraphe("Prochaine étape : " + x.prochaine_etape));
     }
   }

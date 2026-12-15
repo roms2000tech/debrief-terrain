@@ -49,6 +49,7 @@ export const Fiche = z.object({
   heure_rdv: z.string().describe("Heure du rendez-vous HH:MM si dite, sinon chaîne vide"),
   brouillon_relance: z.string().describe("Message court de relance SMS si on a le téléphone, sinon email, vouvoiement, prêt à envoyer"),
   resume: z.string().describe("Résumé de la visite en une ou deux phrases"),
+  contexte: z.string().describe("Débrief dicté : synthèse complète et fidèle de TOUT ce qui a été dit. Débrief tapé : chaîne vide."),
   // Propositions pour les questions à choix posées au commercial quand une info essentielle manque
   suggestions: z.object({
     etablissement: choix("le nom de l'établissement"),
@@ -72,6 +73,7 @@ Règles :
 - resultat : "Absent" si personne n'a été rencontré, "RDV obtenu" si un rendez-vous ferme est fixé.
 - est_decideur : "oui" seulement si le débrief le dit ou le laisse clairement entendre (gérant, patron, propriétaire).
 - meilleur_moment : convertis "mardi", "la semaine prochaine" en date AAAA-MM-JJ à partir de la date du jour.
+- contexte : si le débrief a été DICTÉ, écris une synthèse claire qui garde absolument toutes les informations dites (noms, chiffres, dates, détails personnels, anecdotes, ambiance, concurrents, prix, remarques), sans rien enlever ni interpréter, en phrases courtes et en corrigeant la transcription. C'est la mémoire du prospect pour le recontacter dans 2 mois. Si le débrief a été TAPÉ ou COLLÉ, renvoie "" (le texte d'origine est gardé tel quel).
 - suggestions : propose des réponses seulement pour les champs restés vides, courtes (2 à 6 mots), utiles comme choix de QCM, et adaptées au métier du prospect. Exemples : pour une sellerie ou un centre équestre, fonction = "Gérant de la sellerie", "Moniteur d'équitation", "Propriétaire des écuries" ; activité = "Sellerie équestre", "Centre équestre", "Écurie de propriétaires". Pour le nom de l'établissement : les variantes probables de ce que le commercial a dit (orthographes possibles, nom commercial complet), jamais un autre type de commerce.
 - brouillon_relance : SMS court si on a le téléphone, sinon email un peu plus long, 2 à 4 phrases, vouvoiement, rappelle le contexte de la visite et la prochaine étape. Signe avec le prénom du commercial s'il est fourni. Laisse vide si l'intérêt est froid sans relance prévue.`;
 
@@ -92,6 +94,7 @@ function ficheDemo(texte) {
     interet: "tiède", prochaine_etape: "Rappeler après discussion avec l'associé", date_relance: dans7j, date_rdv: "", heure_rdv: "",
     brouillon_relance: "Bonjour Madame Martin, merci pour votre accueil. Avez-vous pu en parler avec Paul ? Je peux repasser mardi après-midi pour vous montrer la caisse.",
     suggestions: { etablissement: [], activite: [], decideur: [], role: [], besoin: [], prochaine_etape: [] },
+    contexte: texte,
     resume: "MODE DÉMO, aucune IA appelée. Texte reçu : " + (texte || "(vide)").slice(0, 120),
   };
 }
@@ -100,7 +103,7 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ erreur: "POST uniquement" });
   if (!codeOk(req)) return res.status(401).json({ erreur: "Code d'accès incorrect" });
 
-  const { texte = "", photo = null, aujourdhui, prenom = "" } = req.body || {};
+  const { texte = "", photo = null, aujourdhui, prenom = "", dicte = false } = req.body || {};
   if (!texte.trim() && !photo) return res.status(400).json({ erreur: "Débrief vide" });
 
   // Pas de clé : mode démo.
@@ -120,7 +123,7 @@ export default async function handler(req, res) {
   }
   contenu.push({
     type: "text",
-    text: `Date du jour : ${jourSemaine} ${jour}\nPrénom du commercial : ${prenom || "non renseigné"}\n\nDébrief dicté :\n"""${texte}"""`,
+    text: `Date du jour : ${jourSemaine} ${jour}\nPrénom du commercial : ${prenom || "non renseigné"}\n\nDébrief ${dicte ? "DICTÉ au micro" : "TAPÉ ou COLLÉ par le commercial"} :\n"""${texte}"""`,
   });
 
   try {
@@ -141,7 +144,10 @@ export default async function handler(req, res) {
     if (reponse.stop_reason === "refusal" || !reponse.parsed_output) {
       return res.status(502).json({ erreur: "L'IA n'a pas pu remplir la fiche. Remplis-la à la main." });
     }
-    return res.status(200).json({ fiche: reponse.parsed_output, usage: reponse.usage });
+    const fiche = reponse.parsed_output;
+    // Texte tapé ou collé : le contexte est le texte d'origine, mot pour mot
+    if (!dicte || !String(fiche.contexte || "").trim()) fiche.contexte = texte;
+    return res.status(200).json({ fiche, usage: reponse.usage });
   } catch (err) {
     console.error(err);
     if (err instanceof Anthropic.AuthenticationError) {

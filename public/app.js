@@ -151,6 +151,7 @@ function demarrerDictee() {
   reco.continuous = true;
   reco.interimResults = true;
   texteAvant = $("texte").value ? $("texte").value.trim() + " " : "";
+  localStorage.setItem("brouillon-dicte", "1");
   reco.onresult = (ev) => {
     let final = "", provisoire = "";
     for (let i = 0; i < ev.results.length; i++) {
@@ -238,6 +239,7 @@ async function transcrire(blob) {
     }
     const avant = $("texte").value.trim();
     $("texte").value = (avant ? avant + " " : "") + data.texte;
+    localStorage.setItem("brouillon-dicte", "1");
     localStorage.setItem("brouillon", $("texte").value);
     $("micro-info").textContent = coupure ? "L'enregistrement s'est arrêté quand tu as quitté l'appli (limite de l'iPhone). Le début est transcrit. Pour lire tes notes, utilise plutôt « Coller mes notes »." : "";
     coupure = false;
@@ -359,9 +361,11 @@ $("btn-analyser").addEventListener("click", async () => {
       localStorage.setItem("brouillon", texte);
       audiosGardes(audiosGardes().slice(1));
     }
-    const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom") });
+    // Contexte : tes notes mot pour mot si tapées ou collées, synthèse complète par l'IA si dictées
+    const dicte = audios.length > 0 || localStorage.getItem("brouillon-dicte") === "1";
+    const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom"), dicte });
     $("badge-demo").hidden = !data.demo;
-    ficheEnCours = { ...data.fiche, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null, id_brouillon: nouvelId(), brouillon_le: new Date().toISOString() };
+    ficheEnCours = { ...data.fiche, contexte: data.fiche.contexte || texte, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null, id_brouillon: nouvelId(), brouillon_le: new Date().toISOString() };
     idEdition = null;
     modeFiche(false);
     $("etat-analyse").textContent = "";
@@ -383,7 +387,7 @@ $("btn-analyser").addEventListener("click", async () => {
     } else {
       // Pas de réseau : le débrief part en file d'attente
       $("etat-analyse").textContent = "";
-      const ok = mettreEnAttente({ id: nouvelId(), marque: marqueActive(), cree_le: new Date().toISOString(), aujourdhui: aujourdhui(), texte, photo: photoData, audios: audiosGardes() });
+      const ok = mettreEnAttente({ id: nouvelId(), marque: marqueActive(), cree_le: new Date().toISOString(), aujourdhui: aujourdhui(), texte, photo: photoData, audios: audiosGardes(), dicte: localStorage.getItem("brouillon-dicte") === "1" });
       if (ok) {
         audiosGardes([]);
         viderDebrief();
@@ -402,6 +406,7 @@ const nouvelId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.no
 function viderDebrief() {
   $("texte").value = "";
   localStorage.removeItem("brouillon");
+  localStorage.removeItem("brouillon-dicte");
   $("btn-suppr-photo").click();
   $("micro-info").textContent = "";
 }
@@ -450,9 +455,9 @@ async function traiterFile() {
           texte = (texte ? texte + " " : "") + d.texte;
         }
         if (item.audios?.length) fileAttente.maj(item.id, { texte, audios: [] });
-        const data = await api("/api/extract", { texte, photo: item.photo, aujourdhui: item.aujourdhui, prenom: stock.reglage("prenom") });
+        const data = await api("/api/extract", { texte, photo: item.photo, aujourdhui: item.aujourdhui, prenom: stock.reglage("prenom"), dicte: !!item.dicte || !!(item.audios && item.audios.length) });
         const fiche = {
-          ...data.fiche, debrief: texte,
+          ...data.fiche, contexte: data.fiche.contexte || texte, debrief: texte,
           photo: item.photo ? await reduireImageDepuisData(item.photo, 320) : null,
           id: item.id, marque: item.marque || "Go EASY", cree_le: item.cree_le, relance_faite: false, a_verifier: true, a_envoyer: true,
         };
@@ -732,6 +737,7 @@ function terminerSuite() {
 const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Signé", "Non précisé"];
 const BLOCS = [
   { titre: "Résultat de la visite", ouvert: true, champs: [["marque", "Marque (pipeline Notion)", MARQUES], ["resultat", "Résultat", RESULTATS]] },
+  { titre: "Contexte (tes notes)", ouvert: true, champs: [["contexte", "Tout ce que tu as noté, sans retouche", "zone"]] },
   { titre: "Établissement", champs: [["etablissement", "Nom"], ["activite", "Activité"], ["adresse", "Adresse"], ["taille", "Type d'entreprise", TYPES_ENTREPRISE], ["meilleur_moment", "Meilleur jour pour repasser", "date"]] },
   { titre: "Contact", ouvert: true, champs: [["decideur", "Nom"], ["role", "Fonction"], ["est_decideur", "Est-ce le décideur ?", ["oui", "non", "inconnu"]], ["autre_decideur", "Sinon, qui décide ?"], ["telephone", "Téléphone", "tel"], ["email", "Email", "email"]] },
   { titre: "Situation actuelle", champs: [["fournisseur_actuel", "Solution ou fournisseur actuel"], ["fin_contrat", "Fin de contrat"], ["satisfaction", "Satisfaction", "zone"]] },
@@ -761,7 +767,7 @@ function rendreChamp([cle, libelle, type], f) {
   const v = echapper(f[cle]);
   let champ;
   if (Array.isArray(type)) champ = `<select name="${cle}">${type.map((o) => `<option ${o === f[cle] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
-  else if (type === "zone") champ = `<textarea name="${cle}" rows="3">${v}</textarea>`;
+  else if (type === "zone") champ = `<textarea name="${cle}" rows="${cle === "contexte" ? 7 : 3}">${v}</textarea>`;
   else champ = `<input name="${cle}" type="${type || "text"}"${type === "tel" ? ' inputmode="tel" placeholder="06 12 34 56 78"' : ""} value="${v}">`;
   return `<label>${libelle}${champ}</label>`;
 }
@@ -869,6 +875,8 @@ async function validerFiche() {
       ...nouveau,
       derniere_visite: new Date().toISOString(),
       debrief: [doublon.debrief, ficheEnCours.debrief].filter(Boolean).join("\n\n---\n\n"),
+      // Contexte : on ajoute la nouvelle visite sous l'ancienne, rien n'est effacé
+      contexte: [doublon.contexte || doublon.debrief, nouveau.contexte ? `Visite du ${new Date().toLocaleDateString("fr-FR")} :\n${nouveau.contexte}` : ""].filter(Boolean).join("\n\n---\n\n"),
       photo: ficheEnCours.photo || doublon.photo,
       modifie_le: new Date().toISOString(),
       a_verifier: false,
@@ -956,7 +964,7 @@ function majBrouillons() {
 }
 // ---------- Correction d'orthographe par l'IA des champs tapés à la main ----------
 // Seulement les champs texte libres (pas téléphone, email, dates, listes).
-const TEXTE_LIBRE = BLOCS.flatMap((b) => b.champs).filter(([, , type]) => !type || type === "zone").map(([cle]) => cle);
+const TEXTE_LIBRE = BLOCS.flatMap((b) => b.champs).filter(([cle, , type]) => (!type || type === "zone") && cle !== "contexte").map(([cle]) => cle);
 function noterTape(cle) {
   if (!ficheEnCours || !TEXTE_LIBRE.includes(cle)) return;
   ficheEnCours.champs_tapes = [...new Set([...(ficheEnCours.champs_tapes || []), cle])];

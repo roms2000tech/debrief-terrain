@@ -249,10 +249,9 @@ async function transcrire(blob) {
   }
 }
 
-// ---------- Notes déjà prises : coller le texte, ou importer un mémo vocal ----------
+// ---------- Notes déjà prises : coller le texte ----------
 // Sur iPhone, une appli web ne peut pas enregistrer quand on passe sur une autre appli.
-// Deux solutions : copier ses notes et les coller ici (gratuit, instantané),
-// ou enregistrer avec l'appli Dictaphone (qui marche en arrière-plan) puis importer le fichier.
+// Solution : copier ses notes et les coller ici (gratuit, instantané).
 function ajouterTexte(t) {
   const avant = $("texte").value.trim();
   $("texte").value = (avant ? avant + "\n" : "") + t.trim();
@@ -268,62 +267,6 @@ $("btn-coller").addEventListener("click", async () => {
     // Collage refusé : on place le curseur pour un collage manuel
     $("texte").focus();
     toast("Appuie longuement dans la zone de texte, puis Coller");
-  }
-});
-
-// Audio -> morceaux WAV 16 kHz mono de 60 s (chaque envoi reste sous la limite du serveur)
-const MORCEAU_S = 60, FREQ = 16000;
-function wav(echantillons) {
-  const buf = new ArrayBuffer(44 + echantillons.length * 2);
-  const v = new DataView(buf);
-  const ecrire = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  ecrire(0, "RIFF"); v.setUint32(4, 36 + echantillons.length * 2, true); ecrire(8, "WAVE");
-  ecrire(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, FREQ, true); v.setUint32(28, FREQ * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  ecrire(36, "data"); v.setUint32(40, echantillons.length * 2, true);
-  for (let i = 0; i < echantillons.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, echantillons[i])) * 0x7fff, true);
-  return buf;
-}
-const enBase64 = (buf) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(new Blob([buf])); });
-async function decouperAudio(fichier) {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new Ctx();
-  // Forme avec rappels : marche aussi sur les vieux Safari
-  const audio = await new Promise((ok, ko) => ctx.decodeAudioData(fichier, ok, () => ko(new Error("format audio non reconnu"))));
-  ctx.close?.();
-  const n = Math.ceil(audio.duration * FREQ);
-  const hors = new OfflineAudioContext(1, n, FREQ);
-  const src = hors.createBufferSource();
-  src.buffer = audio;
-  src.connect(hors.destination);
-  src.start();
-  const rendu = await hors.startRendering();
-  const donnees = rendu.getChannelData(0);
-  const morceaux = [];
-  for (let i = 0; i < donnees.length; i += MORCEAU_S * FREQ) morceaux.push(wav(donnees.subarray(i, i + MORCEAU_S * FREQ)));
-  return { morceaux, duree: audio.duration };
-}
-$("memo").addEventListener("change", async (e) => {
-  const fichier = e.target.files[0];
-  e.target.value = "";
-  if (!fichier) return;
-  if (!navigator.onLine) return ($("memo-info").textContent = "Il faut du réseau pour transcrire le mémo.");
-  const info = $("memo-info");
-  info.textContent = "Lecture du mémo...";
-  try {
-    const { morceaux, duree } = await decouperAudio(await fichier.arrayBuffer());
-    if (duree > 30 * 60) throw new Error("mémo trop long (30 min maximum)");
-    const textes = [];
-    for (let i = 0; i < morceaux.length; i++) {
-      info.textContent = `Transcription ${morceaux.length > 1 ? `${i + 1} sur ${morceaux.length}` : ""}... (${Math.round(duree / 60) || 1} min d'audio)`;
-      const d = await api("/api/transcribe", { audio: await enBase64(morceaux[i]), type: "audio/wav" });
-      if (d.texte) textes.push(d.texte);
-    }
-    if (!textes.length) throw new Error("aucune parole reconnue");
-    ajouterTexte(textes.join(" "));
-    info.textContent = "Mémo transcrit. Vérifie le texte, puis « Remplir la fiche ».";
-  } catch (err) {
-    info.textContent = "Échec : " + err.message + ".";
   }
 });
 

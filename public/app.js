@@ -490,6 +490,8 @@ function reduireImageDepuisData(dataUrl, max) {
 // Brouillon du débrief gardé si l'appli se ferme
 $("texte").addEventListener("input", () => localStorage.setItem("brouillon", $("texte").value));
 $("texte").value = localStorage.getItem("brouillon") || "";
+// iPhone : au retour sur l'appli, la zone de texte reprend exactement le brouillon gardé (vide après une fiche)
+window.addEventListener("pageshow", () => { $("texte").value = localStorage.getItem("brouillon") || ""; });
 
 // ---------- Fiche à valider (7 blocs) ----------
 // Marque (multi-cartes) : chaque fiche part dans la pipeline Notion de sa marque

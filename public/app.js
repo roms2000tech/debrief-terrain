@@ -523,10 +523,11 @@ const TYPES_ENTREPRISE = ["inconnu", "Indépendant / auto-entrepreneur", "TPE (m
 // ---------- Questions à choix sur les infos essentielles manquantes ----------
 const plusJours = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
 const QUESTIONS = [
+  // generique : "secours" = choix génériques seulement si l'IA n'a rien proposé ; "plus" = on ajoute quelques choix universels
   { champ: "etablissement", titre: "Quel est le nom de l'établissement ?", saisie: "text" },
-  { champ: "activite", titre: "Quelle est son activité ?", choix: ["Restaurant", "Bar / Brasserie", "Salon (coiffure / beauté)", "Commerce / Magasin", "Artisan / BTP", "Santé / Bien-être", "Hôtel / Hébergement", "Agence immobilière"] },
+  { champ: "activite", titre: "Quelle est son activité ?", generique: "secours", choix: ["Restaurant", "Bar / Brasserie", "Salon (coiffure / beauté)", "Commerce / Magasin", "Artisan / BTP", "Santé / Bien-être", "Hôtel / Hébergement", "Agence immobilière"] },
   { champ: "decideur", titre: "Comment s'appelle ton contact ?", saisie: "text", contact: true },
-  { champ: "role", titre: "Quelle est sa fonction ?", choix: ["Gérant(e)", "Propriétaire", "Directeur / Directrice", "Responsable", "Associé(e)", "Salarié(e)"], contact: true },
+  { champ: "role", titre: "Quelle est sa fonction ?", generique: "plus", universels: ["Gérant(e)", "Propriétaire"], choix: ["Gérant(e)", "Propriétaire", "Directeur / Directrice", "Responsable", "Associé(e)", "Salarié(e)"], contact: true },
   { champ: "telephone", titre: "Son numéro de téléphone ?", saisie: "tel", contact: true },
   { champ: "email", titre: "Son adresse email ?", saisie: "email", contact: true },
   { champ: "besoin", titre: "Quels problèmes a-t-il exprimés ?", multiple: true, choix: { "Go EASY": ["Peu visible sur Google", "Pas de site ou site vieillot", "Pas assez d'avis clients", "Pas de photos ou vidéos de qualité", "Pas le temps de gérer sa com"], "Flashbacks": ["Fidéliser ses clients", "Trouver un cadeau original", "Se démarquer de la concurrence", "Créer un souvenir marquant"] }, contact: true },
@@ -585,6 +586,9 @@ function poserQuestion() {
   $("q-titre").textContent = q.titre;
   const ia = (ficheEnCours.suggestions && ficheEnCours.suggestions[q.champ]) || [];
   let options = Array.isArray(q.choix) ? q.choix : q.choix ? q.choix[ficheEnCours.marque] || q.choix["Go EASY"] : [];
+  // Suggestions de l'IA propres au prospect d'abord ; les choix génériques seulement si besoin
+  if (ia.length >= 2 && q.generique === "secours") options = [];
+  if (ia.length >= 2 && q.generique === "plus") options = q.universels;
   if (q.saisie !== "date") options = [...new Set([...ia, ...options])].slice(0, 6).map((o) => [q.saisie === "time" ? heureFr(o) : o, o]);
   else options = options.map(([lib, n]) => [`${lib} (${dateFr(plusJours(n))})`, plusJours(n)]);
   if (q.multiple) $("q-progression").textContent += " · plusieurs choix possibles";
@@ -861,6 +865,7 @@ async function validerFiche() {
     const fusion = {
       ...doublon,
       ...nouveau,
+      derniere_visite: new Date().toISOString(),
       debrief: [doublon.debrief, ficheEnCours.debrief].filter(Boolean).join("\n\n---\n\n"),
       photo: ficheEnCours.photo || doublon.photo,
       modifie_le: new Date().toISOString(),
@@ -1119,7 +1124,36 @@ function rendreRelances() {
   $("liste-avenir").innerHTML = avenir.length ? avenir.map((f) => carteRelance(f, false)).join("") : `<p class="vide">Aucune relance programmée.</p>`;
 }
 
+// ---------- Bilan du jour (menu déroulant sur l'écran Débrief) ----------
+const OBJECTIF_JOUR = 15;
+const duJour = (iso) => !!iso && new Date(iso).toLocaleDateString("sv-SE") === aujourdhui();
+function rendreBilan() {
+  const vues = stock.fiches().filter((f) => duJour(f.cree_le) || duJour(f.derniere_visite));
+  const n = (test) => vues.filter(test).length;
+  const rdv = n((f) => f.resultat === "RDV obtenu" || f.resultat === "Signé");
+  const relancer = n((f) => f.date_relance && !f.relance_faite && !rdvOuvert(f) && f.resultat !== "Pas intéressé");
+  const pasInt = n((f) => f.resultat === "Pas intéressé");
+  const absents = n((f) => f.resultat === "Absent");
+  const pct = Math.min(100, Math.round((vues.length / OBJECTIF_JOUR) * 100));
+  const parMarque = MARQUES.map((m) => [m, vues.filter((f) => marqueDe(f) === m).length]).filter(([, k]) => k);
+  const bravo = !vues.length ? "Ta journée commence ici." : vues.length >= OBJECTIF_JOUR ? "Objectif du jour atteint, bravo !" : rdv ? `${rdv} RDV, belle journée. Encore ${OBJECTIF_JOUR - vues.length} visites pour l'objectif.` : `Encore ${OBJECTIF_JOUR - vues.length} visites pour l'objectif.`;
+  $("bilan-resume").innerHTML = `<span>Bilan du jour</span><span class="bilan-chiffre">${vues.length} visite${vues.length > 1 ? "s" : ""}${rdv ? ` · <span class="or">${rdv} RDV</span>` : ""}</span>`;
+  const tuile = (v, lib, cls = "") => `<div class="bilan-tuile ${cls}"><b>${v}</b><span>${lib}</span></div>`;
+  $("bilan-contenu").innerHTML = `
+    <div class="jauge"><div style="width:${pct}%"></div></div>
+    <p class="petit">${vues.length} / ${OBJECTIF_JOUR} visites · ${bravo}</p>
+    <div class="bilan-grille">
+      ${tuile(vues.length, "Cartes vues")}
+      ${tuile(rdv, "RDV obtenus", rdv ? "or" : "")}
+      ${tuile(relancer, "À relancer")}
+      ${tuile(pasInt, "Pas intéressés")}
+      ${tuile(absents, "Absents")}
+    </div>
+    ${parMarque.length > 1 ? `<p class="petit">${parMarque.map(([m, k]) => `${m} : ${k}`).join(" · ")}</p>` : ""}`;
+}
+
 function majPastille() {
+  rendreBilan();
   const n = relancesOuvertes().filter((f) => f.date_relance <= aujourdhui()).length + rdvAVenir().filter((f) => f.date_rdv <= aujourdhui()).length;
   $("nb-relances").hidden = n === 0;
   $("nb-relances").textContent = n;

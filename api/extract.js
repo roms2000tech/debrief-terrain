@@ -7,7 +7,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { codeOk } from "./_acces.js";
 
 export const TYPES_ENTREPRISE = ["Indépendant / auto-entrepreneur", "TPE (moins de 10 salariés)", "PME (10 à 249 salariés)", "ETI (250 à 4 999 salariés)", "Grand compte", "Franchise / réseau", "Association", "Collectivité / public", "inconnu"];
-const choix = (quoi) => z.array(z.string()).describe("Si " + quoi + " manque dans le débrief : 2 à 4 réponses plausibles d'après le contexte (nom, activité, photo), sinon liste vide. Jamais d'invention présentée comme un fait.");
+const choix = (quoi) => z.array(z.string()).describe("Si " + quoi + " manque dans le débrief : 3 à 5 réponses plausibles et propres à CE prospect (son activité, ce qui a été dit, la photo), sinon liste vide. Jamais de réponses génériques valables pour n'importe quel commerce.");
 
 // La fiche que l'IA doit remplir. Chaîne vide quand l'info n'a pas été dite.
 export const Fiche = z.object({
@@ -72,7 +72,7 @@ Règles :
 - resultat : "Absent" si personne n'a été rencontré, "RDV obtenu" si un rendez-vous ferme est fixé.
 - est_decideur : "oui" seulement si le débrief le dit ou le laisse clairement entendre (gérant, patron, propriétaire).
 - meilleur_moment : convertis "mardi", "la semaine prochaine" en date AAAA-MM-JJ à partir de la date du jour.
-- suggestions : propose des réponses seulement pour les champs restés vides, courtes (2 à 6 mots), utiles comme choix de QCM.
+- suggestions : propose des réponses seulement pour les champs restés vides, courtes (2 à 6 mots), utiles comme choix de QCM, et adaptées au métier du prospect. Exemples : pour une sellerie ou un centre équestre, fonction = "Gérant de la sellerie", "Moniteur d'équitation", "Propriétaire des écuries" ; activité = "Sellerie équestre", "Centre équestre", "Écurie de propriétaires". Pour le nom de l'établissement : les variantes probables de ce que le commercial a dit (orthographes possibles, nom commercial complet), jamais un autre type de commerce.
 - brouillon_relance : SMS court si on a le téléphone, sinon email un peu plus long, 2 à 4 phrases, vouvoiement, rappelle le contexte de la visite et la prochaine étape. Signe avec le prénom du commercial s'il est fourni. Laisse vide si l'intérêt est froid sans relance prévue.`;
 
 // Exemple renvoyé quand aucune clé API n'est configurée, pour tester l'interface.

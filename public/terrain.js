@@ -270,6 +270,7 @@ async function visiteEclair(resultat, btn) {
         relance_faite: absent ? existante.relance_faite : true,
         suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé" }],
         modifie_le: maintenant,
+        derniere_visite: maintenant,
         a_envoyer: true,
       };
       stock.sauver(stock.fiches().map((x) => (x.id === existante.id ? maj : x)));

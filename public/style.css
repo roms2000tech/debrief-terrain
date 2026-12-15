@@ -175,7 +175,13 @@ input[type=date]::-webkit-date-and-time-value { text-align: center; }
 .relance-haut { background: var(--surface); border: 1px solid var(--or); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; }
 .relance-haut label { font-weight: 600; color: var(--or); }
 .relance-haut [hidden] { display: none; }
-.rdv-haut { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+.rdv-haut { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; }
+.rdv-haut label { min-width: 0; }
+@media (max-width: 480px) { .rdv-haut { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+.quand-rdv, .carte > .relance-carte { padding-right: 44px; }
+/* iPhone : les champs date et heure ont une largeur propre qui déborde du cadre */
+input[type="date"], input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; }
+input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .carte-rdv { border-left: 4px solid var(--or); }
 .carte-rdv.aujourdhui { box-shadow: 0 0 0 1px var(--or); }
 .quand-rdv { font-weight: 700; font-size: 15px; margin-bottom: 2px; }

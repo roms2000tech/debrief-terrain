@@ -9,7 +9,7 @@
   --titre: "Red Hat Display", system-ui, sans-serif; --corps: "Inter Tight", system-ui, sans-serif;
 }
 html { background: var(--nuit); }
-body { margin: 0; font-family: var(--corps); font-size: 16px; color: var(--doux-2); background: transparent; padding-bottom: calc(84px + env(safe-area-inset-bottom)); min-height: 100vh; }
+body { margin: 0; font-family: var(--corps); font-size: 16px; color: var(--doux-2); background: transparent; padding-bottom: env(safe-area-inset-bottom); min-height: 100vh; }
 
 /* Ciel étoilé + halo violet, comme un fond de nuit */
 .ciel { position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -28,7 +28,6 @@ body { margin: 0; font-family: var(--corps); font-size: 16px; color: var(--doux-
 /* En-tête */
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; padding-top: max(14px, env(safe-area-inset-top)); background: rgba(5,5,22,.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,.06); }
 a.marque { text-decoration: none; cursor: pointer; }
-.marque.marque-nav { display: none; }
 .marque { font-family: var(--titre); font-weight: 800; font-size: 21px; color: #fff; letter-spacing: -.02em; display: flex; align-items: center; gap: 2px; }
 .marque .fin { font-weight: 500; color: var(--doux); margin-left: 5px; }
 .logo-point { width: 9px; height: 9px; border-radius: 50%; background: var(--or); box-shadow: 0 0 12px var(--or); margin-right: 8px; }
@@ -101,13 +100,26 @@ hr { border: none; border-top: 1px solid var(--bord); margin: 24px 0; }
 .interet-froid { color: var(--bleu); font-weight: 600; }
 .vide { color: var(--doux); font-style: italic; padding: 18px; text-align: center; border: 1px dashed var(--bord); border-radius: 20px; }
 
-/* Barre de navigation flottante */
-nav { position: fixed; z-index: 6; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 536px; margin: 0 auto; display: flex; padding: 6px; background: rgba(12,12,40,.82); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--bord); border-radius: 200px; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
-nav button { position: relative; flex: 1; border: none; background: none; padding: 8px 4px; font: inherit; font-size: 11px; font-weight: 500; color: var(--doux); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: 200px; transition: background .2s, color .2s; }
-nav button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-nav button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd24d, var(--or)); }
+/* Menu latéral par rubriques */
+header { justify-content: flex-start; gap: 12px; }
+header .badge { margin-left: auto; }
+.btn-menu { position: relative; width: 42px; height: 42px; flex: none; display: grid; place-items: center; border: 1px solid var(--bord); border-radius: 14px; background: rgba(255,255,255,.04); color: #fff; cursor: pointer; padding: 0; }
+.btn-menu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.btn-menu .pastille { position: absolute; top: -5px; right: -6px; }
+.voile-menu { position: fixed; inset: 0; z-index: 7; background: rgba(0,0,0,.55); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); animation: voile-in .2s ease; }
+@keyframes voile-in { from { opacity: 0; } }
+.menu { position: fixed; z-index: 8; top: 0; bottom: 0; left: 0; width: min(290px, 84vw); display: flex; flex-direction: column; gap: 2px; padding: max(18px, env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom)); background: rgba(8,8,30,.97); border-right: 1px solid var(--bord); box-shadow: 20px 0 60px rgba(0,0,0,.5); overflow-y: auto; transform: translateX(-105%); transition: transform .25s ease; }
+body.menu-ouvert .menu { transform: none; }
+body.menu-ouvert { overflow: hidden; }
+.marque.marque-menu { padding: 8px 10px 14px; font-size: 20px; }
+.menu-sec { margin: 14px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--or); opacity: .85; }
+.menu button { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; border: none; background: none; padding: 11px 12px; font: inherit; font-size: 15px; font-weight: 500; color: var(--doux-2); text-align: left; cursor: pointer; border-radius: 14px; transition: background .15s, color .15s; }
+.menu button:hover { background: rgba(255,255,255,.05); color: #fff; }
+.menu button svg { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.menu button.actif { color: var(--nuit); background: linear-gradient(180deg, #ffd24d, var(--or)); font-weight: 600; }
+.menu button .pastille { position: static; margin-left: auto; }
 .pastille { position: absolute; top: 2px; right: calc(50% - 22px); min-width: 18px; height: 18px; line-height: 18px; background: var(--rouge); color: #fff; border-radius: 9px; padding: 0 5px; font-size: 11px; font-weight: 700; }
-.toast { position: fixed; bottom: calc(96px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: #fff; color: var(--nuit); font-weight: 600; padding: 11px 18px; border-radius: 200px; font-size: 14px; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap; }
+.toast { position: fixed; bottom: calc(24px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: #fff; color: var(--nuit); font-weight: 600; padding: 11px 18px; border-radius: 200px; font-size: 14px; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap; }
 
 /* Aide « pense à dire » et fiche en blocs */
 .centre { text-align: center; }
@@ -190,14 +202,12 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 
 /* ---------- Format ordinateur (écran large) ---------- */
 @media (min-width: 1000px) {
-  body { padding-bottom: 0; padding-left: 240px; }
+  body { padding-bottom: 0; padding-left: 260px; }
   header { display: none; }
-  .marque.marque-nav { display: flex; position: absolute; top: 26px; left: 26px; font-size: 22px; }
+  .voile-menu { display: none !important; }
+  .menu { transform: none; width: 260px; box-shadow: none; background: rgba(8,8,30,.92); padding-top: 22px; }
   main { padding-top: 24px !important; }
   #relance-haut { max-width: 420px; }
-  nav { top: 0; bottom: 0; left: 0; right: auto; width: 240px; max-width: none; margin: 0; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 90px 14px 20px; border-radius: 0; border: none; border-right: 1px solid var(--bord); box-shadow: none; background: rgba(8,8,30,.92); }
-  nav button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 12px 16px; font-size: 15px; }
-  nav button .pastille { position: static; margin-left: auto; }
   main { max-width: 1180px; padding: 12px 40px 48px; }
   .titre-ecran { font-size: 32px; }
   /* Débrief et questions : colonne centrée, plus confortable */

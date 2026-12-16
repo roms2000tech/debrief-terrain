@@ -99,4 +99,4 @@ document.addEventListener("submit", (e) => {
 });
 $("recherche-objection").addEventListener("input", rendreObjections);
 document.querySelectorAll("[data-filtre]").forEach((b) => b.addEventListener("click", () => { objectionEnEdition = null; rendreObjections(); }));
-document.querySelectorAll('nav button[data-ecran="ecran-objections"]').forEach((b) => b.addEventListener("click", () => { objectionEnEdition = null; rendreObjections(); }));
+// Ouverture des objections : voir menu.js

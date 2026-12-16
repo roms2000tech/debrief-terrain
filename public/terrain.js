@@ -308,4 +308,3 @@ document.addEventListener("click", (e) => {
   else if (t.id === "btn-remettre-arrets") { retiresTournee = new Set(); ouvrirTournee(); }
   else if (t.id === "btn-tournee-retour") afficher("ecran-relances");
 });
-document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", quitterRue));

@@ -108,12 +108,13 @@ async function api(chemin, corps) {
 // ---------- Navigation ----------
 function afficher(idEcran) {
   document.querySelectorAll(".ecran").forEach((e) => e.classList.toggle("actif", e.id === idEcran));
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("actif", b.dataset.ecran === idEcran));
+  if (typeof marquerMenu === "function") marquerMenu(idEcran);
   if (idEcran === "ecran-relances") rendreRelances();
   if (idEcran === "ecran-historique") rendreFiches();
+  if (idEcran === "ecran-bilan") { rendreBilan(); rendreStats(); }
   window.scrollTo(0, 0);
 }
-document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => afficher(b.dataset.ecran)));
+// Navigation : voir menu.js
 
 // ---------- Dictée ----------
 // Deux modes :
@@ -487,6 +488,7 @@ function rafraichirEcran() {
   const id = document.querySelector(".ecran.actif")?.id;
   if (id === "ecran-relances") rendreRelances();
   if (id === "ecran-historique") rendreFiches();
+  if (id === "ecran-bilan") rendreStats();
 }
 
 // Miniature pour l'historique (évite de remplir la mémoire du téléphone)
@@ -1162,7 +1164,7 @@ function rendreBilan() {
   const bravo = !vues.length ? "Ta journée commence ici." : vues.length >= OBJECTIF_JOUR ? "Objectif du jour atteint, bravo !" : rdv ? `${rdv} RDV, belle journée. Encore ${OBJECTIF_JOUR - vues.length} visites pour l'objectif.` : `Encore ${OBJECTIF_JOUR - vues.length} visites pour l'objectif.`;
   $("bilan-resume").innerHTML = `<span>Bilan du jour</span><span class="bilan-chiffre">${vues.length} visite${vues.length > 1 ? "s" : ""}${rdv ? ` · <span class="or">${rdv} RDV</span>` : ""}</span>`;
   const tuile = (v, lib, cls = "") => `<div class="bilan-tuile ${cls}"><b>${v}</b><span>${lib}</span></div>`;
-  $("bilan-contenu").innerHTML = `
+  const html = `
     <div class="jauge"><div style="width:${pct}%"></div></div>
     <p class="petit">${vues.length} / ${OBJECTIF_JOUR} visites · ${bravo}</p>
     <div class="bilan-grille">
@@ -1173,13 +1175,19 @@ function rendreBilan() {
       ${tuile(absents, "Absents")}
     </div>
     ${parMarque.length > 1 ? `<p class="petit">${parMarque.map(([m, k]) => `${m} : ${k}`).join(" · ")}</p>` : ""}`;
+  $("bilan-contenu").innerHTML = html;
+  if ($("bilan-ecran")) $("bilan-ecran").innerHTML = html;
 }
 
 function majPastille() {
   rendreBilan();
-  const n = relancesOuvertes().filter((f) => f.date_relance <= aujourdhui()).length + rdvAVenir().filter((f) => f.date_rdv <= aujourdhui()).length;
-  $("nb-relances").hidden = n === 0;
-  $("nb-relances").textContent = n;
+  const nRel = relancesOuvertes().filter((f) => f.date_relance <= aujourdhui()).length;
+  const nRdv = rdvAVenir().filter((f) => f.date_rdv <= aujourdhui()).length;
+  const n = nRel + nRdv;
+  const pastille = (id, v) => { if ($(id)) { $(id).hidden = v === 0; $(id).textContent = v; } };
+  pastille("nb-relances", nRel);
+  pastille("nb-rdv", nRdv);
+  pastille("nb-menu", n);
   // Pastille sur l'icône de l'appli installée, si le téléphone le permet
   if (navigator.setAppBadge) n ? navigator.setAppBadge(n).catch(() => {}) : navigator.clearAppBadge().catch(() => {});
 }

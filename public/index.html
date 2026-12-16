@@ -31,6 +31,7 @@
     </form>
   </div>
   <header>
+    <button id="btn-menu" class="btn-menu" aria-label="Ouvrir le menu" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span id="nb-menu" class="pastille" hidden></span></button>
     <a class="marque" href="/" aria-label="Accueil"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></a>
     <span id="badge-demo" class="badge" hidden>démo</span>
   </header>
@@ -52,7 +53,6 @@
         <button type="button" data-marque="Go EASY">Go EASY</button>
         <button type="button" data-marque="Flashbacks">Flashbacks</button>
       </div>
-      <button id="btn-mode-rue" class="btn secondaire rue-lien"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>Mode rue : visite éclair et prospects autour de moi</button>
       <details id="bilan-jour" class="bilan">
         <summary id="bilan-resume">Bilan du jour</summary>
         <div id="bilan-contenu"></div>
@@ -185,12 +185,23 @@
         <button type="button" data-filtre="Go EASY">Go EASY</button>
         <button type="button" data-filtre="Flashbacks">Flashbacks</button>
       </div>
-      <div id="stats"></div>
       <div id="zone-brouillons"></div>
       <h2>Historique <span class="nom-filtre or"></span></h2>
       <input id="recherche" type="search" placeholder="Rechercher : nom, ville, activité, contact, téléphone" autocomplete="off" class="recherche">
       <div id="liste-fiches"></div>
       <button id="btn-vider" class="btn lien danger">Vider l'historique</button>
+    </section>
+
+    <!-- 4 bis. Bilan et stats -->
+    <section id="ecran-bilan" class="ecran">
+      <h2 class="titre-ecran">Bilan <span class="or">et stats</span></h2>
+      <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
+        <button type="button" data-filtre="Go EASY">Go EASY</button>
+        <button type="button" data-filtre="Flashbacks">Flashbacks</button>
+      </div>
+      <h2>Aujourd'hui</h2>
+      <div id="bilan-ecran" class="bilan-ecran"></div>
+      <div id="stats"></div>
     </section>
 
     <!-- 5. Réglages -->
@@ -217,18 +228,28 @@
     </section>
   </main>
 
-  <nav>
-    <a class="marque marque-nav" href="/" aria-label="Accueil">Débrief<span class="fin">Terrain</span></a>
-    <button data-ecran="ecran-debrief" class="actif"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Débrief</button>
-    <button data-ecran="ecran-relances"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>Agenda <span id="nb-relances" class="pastille" hidden></span></button>
-    <button data-ecran="ecran-historique"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Fiches</button>
-    <button data-ecran="ecran-objections"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>Objections</button>
-    <button data-ecran="ecran-reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Réglages</button>
+  <div id="voile-menu" class="voile-menu" hidden></div>
+  <nav id="menu" class="menu" aria-label="Menu">
+    <a class="marque marque-menu" href="/" aria-label="Accueil"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></a>
+    <p class="menu-sec">Terrain</p>
+    <button data-menu="nouveau" data-ecran="ecran-debrief"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Nouveau débrief</span></button>
+    <button data-menu="maj" data-ecran="ecran-debrief"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Mettre à jour un prospect</span></button>
+    <button data-menu="rue"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg><span>Mode rue</span></button>
+    <button data-menu="tournee"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/></svg><span>Tournée du jour</span></button>
+    <p class="menu-sec">Suivi</p>
+    <button data-menu="rdv" data-ecran="ecran-relances"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span>Rendez-vous</span><span id="nb-rdv" class="pastille" hidden></span></button>
+    <button data-menu="relances" data-ecran="ecran-relances"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg><span>Relances</span><span id="nb-relances" class="pastille" hidden></span></button>
+    <button data-menu="fiches" data-ecran="ecran-historique"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Fiches prospects</span></button>
+    <p class="menu-sec">Outils</p>
+    <button data-menu="bilan" data-ecran="ecran-bilan"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg><span>Bilan et stats</span></button>
+    <button data-menu="objections" data-ecran="ecran-objections"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Objections</span></button>
+    <button data-menu="reglages" data-ecran="ecran-reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>Réglages</span></button>
   </nav>
 
   <script src="/app.js"></script>
   <script src="/terrain.js"></script>
   <script src="/objections.js"></script>
   <script src="/maj.js"></script>
+  <script src="/menu.js"></script>
 </body>
 </html>

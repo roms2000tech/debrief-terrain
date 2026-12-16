@@ -286,3 +286,6 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .maj-ligne .apres { margin-top: 2px; white-space: pre-wrap; }
 .maj-choix { margin: 6px 0 12px; font-size: 13px; }
 .btn-maj { border-color: var(--or) !important; color: var(--or) !important; }
+
+.fiche-qui { margin: -6px 0 12px; font-size: 15px; color: var(--doux-2); }
+.fiche-qui b { color: var(--or); font-size: 18px; }

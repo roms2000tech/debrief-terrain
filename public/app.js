@@ -787,7 +787,16 @@ function rendreFormulaire(f, toutOuvert = false) {
       <div class="contenu">${b.champs.map((c) => rendreChamp(c, f)).join("")}</div>
     </details>`).join("");
   basculerHaut(f.resultat);
+  majQui();
 }
+// Nom du prospect toujours visible en haut de la fiche : on sait ce qu'on valide
+function majQui() {
+  const val = (n) => document.querySelector(`#form-fiche [name="${n}"]`)?.value?.trim() || "";
+  const nom = val("etablissement");
+  $("fiche-qui").innerHTML = `<b>${echapper(nom || "Prospect sans nom")}</b>${[val("marque"), val("decideur"), val("resultat")].filter(Boolean).map((x) => " · " + echapper(x)).join("")}`;
+}
+$("form-fiche").addEventListener("input", (e) => { if (["etablissement", "decideur"].includes(e.target.name)) majQui(); });
+$("form-fiche").addEventListener("change", (e) => { if (["marque", "resultat"].includes(e.target.name)) majQui(); });
 function basculerHaut(resultat) {
   const rdv = resultat === "RDV obtenu";
   document.querySelector('#relance-haut [data-pour="relance"]').hidden = rdv;
@@ -914,7 +923,7 @@ async function validerFiche() {
 
   viderDebrief();
   const envoye = await synchroniser();
-  toast(envoye ? "Fiche enregistrée et sauvegardée dans le Sheet" : "Fiche enregistrée");
+  toast(`${fiche.etablissement || "Fiche"} enregistrée${envoye ? " et sauvegardée" : ""}`);
   majPastille();
   afficher("ecran-relances");
 }

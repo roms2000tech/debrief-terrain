@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
-  "functions": { "api/extract.js": { "maxDuration": 60 } }
+  "functions": { "api/extract.js": { "maxDuration": 60 }, "api/maj.js": { "maxDuration": 60 } }
 }

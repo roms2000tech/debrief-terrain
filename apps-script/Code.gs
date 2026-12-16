@@ -464,8 +464,8 @@ function nouveautes(x, memo) {
   if (debrief.length > depuis || neufContexte) {
     const neuf = neufContexte || debrief.slice(depuis).replace(/^\s*-*\s*/, "").trim();
     if (neuf) {
-      blocs.push(titreBloc("Nouvelle visite du " + jour + " (Débrief Terrain)"));
-      paragraphes(neuf).forEach((b) => blocs.push(b));
+      blocs.push(titreBloc((/^Mise à jour du/.test(neuf) ? "Mise à jour du " : "Nouvelle visite du ") + jour + " (Débrief Terrain)"));
+      paragraphes(neuf.replace(/^(Mise à jour|Visite) du [\d/]+ :\n/, "")).forEach((b) => blocs.push(b));
       if (x.prochaine_etape) blocs.push(paragraphe("Prochaine étape : " + x.prochaine_etape));
     }
   }

@@ -271,3 +271,18 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .bilan-tuile b { display: block; font-size: 22px; }
 .bilan-tuile span { font-size: 12px; opacity: .75; }
 .bilan-tuile.or b { color: var(--or); }
+
+/* Mise à jour d'un prospect existant */
+.choix-mode { display: flex; background: var(--surface); border: 1px solid var(--bord); border-radius: 200px; padding: 4px; margin: 4px auto 6px; max-width: 360px; }
+.choix-mode button { flex: 1; font: inherit; font-size: 14px; font-weight: 600; padding: 9px 10px; border: 0; border-radius: 200px; background: none; color: var(--doux-2); cursor: pointer; }
+.choix-mode button.actif { background: var(--or); color: var(--nuit); }
+.cible-maj { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); border: 1px solid var(--or); border-radius: 14px; padding: 10px 14px; margin: 10px 0; }
+.cible-maj b { color: var(--or); }
+.cible-maj button { font: inherit; font-size: 13px; background: none; border: 0; color: var(--doux-2); text-decoration: underline; cursor: pointer; }
+.maj-changements { display: grid; gap: 8px; margin: 12px 0; }
+.maj-ligne { background: var(--surface); border-radius: 12px; padding: 10px 12px; }
+.maj-ligne .lib { font-size: 12px; color: var(--or); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.maj-ligne .avant { font-size: 13px; opacity: .55; text-decoration: line-through; margin-top: 2px; }
+.maj-ligne .apres { margin-top: 2px; white-space: pre-wrap; }
+.maj-choix { margin: 6px 0 12px; font-size: 13px; }
+.btn-maj { border-color: var(--or) !important; color: var(--or) !important; }

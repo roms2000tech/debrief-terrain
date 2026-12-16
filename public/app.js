@@ -342,6 +342,8 @@ document.addEventListener("input", (e) => {
 let ficheEnCours = null;
 
 $("btn-analyser").addEventListener("click", async () => {
+  // Mode « Mettre à jour » : on modifie un prospect existant (voir maj.js)
+  if (typeof modeMaj === "function" && modeMaj()) return lancerMaj();
   if (ecoute) { stopperEcoute(); return toast("Attends la fin de la transcription"); }
   let texte = $("texte").value.trim();
   const audios = audiosGardes();
@@ -1085,6 +1087,7 @@ function carteRelance(f, enRetard) {
   if (f.email) actions.push(`<a href="mailto:${encodeURIComponent(f.email)}?subject=${encodeURIComponent("Suite à notre rencontre")}&body=${encodeURIComponent(msg)}">Email</a>`);
   actions.push(`<button data-agenda="${f.id}">Ajouter à Google Agenda</button>`);
   actions.push(`<button data-fait="${f.id}">Fait</button>`);
+  actions.push(`<button data-maj="${f.id}" class="btn-maj">Dicter la suite</button>`);
   return `<div class="carte ${enRetard ? "retard" : ""}" data-ouvrir="${f.id}">
     <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     <h3>${echapper(f.etablissement || "Sans nom")}</h3>
@@ -1113,6 +1116,7 @@ function carteRdv(f) {
   if (f.adresse) actions.push(`<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(f.adresse)}" target="_blank" rel="noopener">Y aller</a>`);
   actions.push(`<button data-agenda="${f.id}">Google Agenda</button>`);
   actions.push(`<button data-fait="${f.id}">RDV fait</button>`);
+  actions.push(`<button data-maj="${f.id}" class="btn-maj">Dicter la suite</button>`);
   return `<div class="carte carte-rdv ${f.date_rdv === auj ? "aujourdhui" : ""} ${passe ? "retard" : ""}" data-ouvrir="${f.id}">
     <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     <div class="quand-rdv">${f.date_rdv === auj ? "Aujourd'hui" : jour}${f.heure_rdv ? ` · <span class="or">${heureFr(f.heure_rdv)}</span>` : ""}${passe ? " (passé, dis-moi comment ça s'est passé)" : ""}</div>
@@ -1276,7 +1280,7 @@ function rendreFiches() {
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}
-        <div class="actions" style="margin-top:6px"><button data-supprimer="${f.id}">Supprimer</button></div>
+        <div class="actions" style="margin-top:6px"><button data-maj="${f.id}" class="btn-maj">Dicter une mise à jour</button><button data-supprimer="${f.id}">Supprimer</button></div>
       </div>`).join("")
     : `<p class="vide">${q ? "Aucune fiche ne correspond à « " + echapper(q) + " »." : "Aucune fiche pour l'instant."}</p>`;
   rendreStats();

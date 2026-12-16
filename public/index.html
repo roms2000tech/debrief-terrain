@@ -38,10 +38,15 @@
   <main>
     <!-- 1. Nouveau débrief -->
     <section id="ecran-debrief" class="ecran actif">
-      <div class="hero">
-        <h1 class="titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
-        <p class="aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
+      <div class="choix-mode" role="radiogroup" aria-label="Que veux-tu faire ?">
+        <button type="button" data-mode="nouveau" class="actif">Nouveau prospect</button>
+        <button type="button" data-mode="maj">Mettre à jour</button>
       </div>
+      <div class="hero">
+        <h1 class="titre" id="hero-titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
+        <p class="aide" id="hero-aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
+      </div>
+      <div id="cible-maj" class="cible-maj" hidden></div>
       <div class="choix-marque" role="radiogroup" aria-label="Marque">
         <span class="petit">Pour</span>
         <button type="button" data-marque="Go EASY">Go EASY</button>
@@ -74,6 +79,20 @@
 
       <button id="btn-analyser" class="btn principal">Remplir la fiche</button>
       <p id="etat-analyse" class="petit"></p>
+    </section>
+
+    <!-- 1 ter. Mise à jour d'un prospect existant : vérification avant d'appliquer -->
+    <section id="ecran-maj" class="ecran">
+      <p class="petit" id="maj-certitude"></p>
+      <h2 class="titre-ecran" id="maj-titre"></h2>
+      <p class="aide" id="maj-resume"></p>
+      <div id="maj-changements" class="maj-changements"></div>
+      <label class="maj-choix">Pas le bon prospect ?
+        <select id="maj-choix"></select>
+      </label>
+      <button id="btn-maj-valider" class="btn principal">Valider la mise à jour</button>
+      <button id="btn-maj-fiche" class="btn secondaire">Voir la fiche complète</button>
+      <button id="btn-maj-annuler" class="btn lien">Annuler</button>
     </section>
 
     <!-- 1 bis. Questions sur les infos essentielles qui manquent -->
@@ -209,5 +228,6 @@
   <script src="/app.js"></script>
   <script src="/terrain.js"></script>
   <script src="/objections.js"></script>
+  <script src="/maj.js"></script>
 </body>
 </html>

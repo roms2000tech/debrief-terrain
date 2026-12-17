@@ -82,6 +82,15 @@
     </section>
 
     <!-- 1 ter. Mise à jour d'un prospect existant : vérification avant d'appliquer -->
+    <!-- 1 ter. Plusieurs prospects dans un même débrief -->
+    <section id="ecran-lot" class="ecran">
+      <h2 class="titre-ecran" id="lot-titre"></h2>
+      <p class="aide" id="lot-aide"></p>
+      <div id="lot-liste" class="lot-liste"></div>
+      <button id="btn-lot-tout" class="btn principal" hidden>Enregistrer tout</button>
+      <button id="btn-lot-fin" class="btn lien">Plus tard</button>
+    </section>
+
     <section id="ecran-maj" class="ecran">
       <p class="petit" id="maj-certitude"></p>
       <h2 class="titre-ecran" id="maj-titre"></h2>
@@ -250,6 +259,7 @@
   <script src="/terrain.js"></script>
   <script src="/objections.js"></script>
   <script src="/maj.js"></script>
+  <script src="/lot.js"></script>
   <script src="/menu.js"></script>
 </body>
 </html>

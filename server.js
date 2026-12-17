@@ -9,6 +9,7 @@ import verifierCode from "./api/code.js";
 import corriger from "./api/corriger.js";
 import push from "./api/push.js";
 import maj from "./api/maj.js";
+import decouper from "./api/decouper.js";
 
 // Charge .env.local si présent (ANTHROPIC_API_KEY=...)
 if (fs.existsSync(".env.local")) {
@@ -32,6 +33,7 @@ http.createServer(async (req, res) => {
     if (req.url.startsWith("/api/corriger")) return corriger(req, res);
     if (req.url.startsWith("/api/push")) return push(req, res);
     if (req.url.startsWith("/api/maj")) return maj(req, res);
+    if (req.url.startsWith("/api/decouper")) return decouper(req, res);
     return req.url.startsWith("/api/transcribe") ? transcrire(req, res) : handler(req, res);
   }
   const url = decodeURIComponent(req.url.split("?")[0]);

@@ -299,3 +299,10 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 
 .fiche-qui { margin: -6px 0 12px; font-size: 15px; color: var(--doux-2); }
 .fiche-qui b { color: var(--or); font-size: 18px; }
+
+/* Plusieurs prospects d'un coup */
+.lot-liste { display: grid; gap: 12px; margin: 16px 0 18px; }
+.lot-liste .carte { margin: 0; }
+.lot-etat { display: flex; align-items: center; gap: 10px; color: var(--doux); font-size: 14px; margin-top: 6px; }
+.lot-etat .charge { width: 14px; height: 14px; border-width: 2px; color: var(--or); }
+@media (min-width: 1000px) { #ecran-lot { max-width: 760px; margin: 0 auto; } .lot-liste { grid-template-columns: 1fr 1fr; } }

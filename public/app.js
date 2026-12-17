@@ -366,7 +366,14 @@ $("btn-analyser").addEventListener("click", async () => {
     }
     // Contexte : tes notes mot pour mot si tapées ou collées, synthèse complète par l'IA si dictées
     const dicte = audios.length > 0 || localStorage.getItem("brouillon-dicte") === "1";
-    const data = await api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom"), dicte });
+    // Notes sur plusieurs prospects : découpées en parallèle, une fiche par prospect (voir lot.js)
+    const decoupe = !photoData && texte.length > 150 && typeof decouperTexte === "function" ? decouperTexte(texte) : Promise.resolve(null);
+    const [data, lot] = await Promise.all([api("/api/extract", { texte, photo: photoData, aujourdhui: aujourdhui(), prenom: stock.reglage("prenom"), dicte }), decoupe]);
+    if (lot && lot.length > 1) {
+      viderDebrief();
+      lancerLot(lot, dicte);
+      return;
+    }
     $("badge-demo").hidden = !data.demo;
     ficheEnCours = { ...data.fiche, contexte: data.fiche.contexte || texte, marque: marqueActive(), debrief: texte, photo: photoData ? await reduireImageDepuisData(photoData, 320) : null, id_brouillon: nouvelId(), brouillon_le: new Date().toISOString() };
     idEdition = null;
@@ -853,6 +860,7 @@ function memeProspect(a, b) {
 const trouverDoublon = (f, sauf) => stock.fiches().find((x) => x.id !== sauf && memeProspect(x, f));
 
 async function validerFiche() {
+  const lotFiche = ficheEnCours?.lot;
   const donnees = await corrigerTapes(Object.fromEntries(new FormData($("form-fiche")).entries()));
   if (ficheEnCours) delete ficheEnCours.champs_tapes;
   if (idEdition) {
@@ -904,12 +912,13 @@ async function validerFiche() {
     const envoye = await synchroniser();
     toast(envoye ? "Fiche existante mise à jour et sauvegardée" : "Fiche existante mise à jour");
     majPastille();
-    return afficher("ecran-relances");
+    return afficher(typeof ecranApresLot === "function" ? ecranApresLot(lotFiche) : "ecran-relances");
   }
   supprimerBrouillon(ficheEnCours.id_brouillon);
   delete ficheEnCours.suggestions;
   delete ficheEnCours.id_brouillon;
   delete ficheEnCours.brouillon_le;
+  delete ficheEnCours.lot;
   const fiche = {
     ...ficheEnCours,
     ...donnees,
@@ -927,7 +936,7 @@ async function validerFiche() {
   const envoye = await synchroniser();
   toast(`${fiche.etablissement || "Fiche"} enregistrée${envoye ? " et sauvegardée" : ""}`);
   majPastille();
-  afficher("ecran-relances");
+  afficher(typeof ecranApresLot === "function" ? ecranApresLot(lotFiche) : "ecran-relances");
 }
 
 // ---------- Brouillons : fiches pas encore validées ----------
@@ -959,6 +968,7 @@ function reprendreBrouillon(id) {
   lancerQuestions(ficheEnCours);
 }
 function majBrouillons() {
+  if (typeof rendreLot === "function" && $("ecran-lot")?.classList.contains("actif")) rendreLot();
   const tous = brouillons.lire();
   const n = tous.length;
   const liste = tous.filter(duFiltre);

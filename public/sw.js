@@ -1,6 +1,6 @@
 // Service worker : permet l'installation et l'ouverture de l'appli sans réseau.
 // Change VERSION à chaque mise à jour des fichiers pour forcer le rafraîchissement.
-const VERSION = "v32";
+const VERSION = "v33";
 const FICHIERS = ["/", "/index.html", "/app.js", "/terrain.js", "/objections.js", "/maj.js", "/menu.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-180.png"];
 
 self.addEventListener("install", (e) => {

@@ -306,3 +306,18 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .lot-etat { display: flex; align-items: center; gap: 10px; color: var(--doux); font-size: 14px; margin-top: 6px; }
 .lot-etat .charge { width: 14px; height: 14px; border-width: 2px; color: var(--or); }
 @media (min-width: 1000px) { #ecran-lot { max-width: 760px; margin: 0 auto; } .lot-liste { grid-template-columns: 1fr 1fr; } }
+
+/* Mettre à jour : choix du prospect */
+.choix-prospect { margin: 10px 0 14px; }
+.choix-prospect input { width: 100%; box-sizing: border-box; }
+.choix-prospect .petit { margin: 12px 2px 6px; }
+#liste-choix-prospect { display: grid; gap: 8px; }
+.ligne-prospect { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 10px 10px 10px 14px; cursor: pointer; }
+.ligne-prospect:active { border-color: var(--or); }
+.lp-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lp-texte b { color: #fff; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-texte span { font-size: 13px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-modifier { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--bord); background: var(--surface-2); color: var(--or); cursor: pointer; padding: 0; }
+.lp-modifier svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cible-actions { display: flex; gap: 12px; align-items: center; flex: none; }
+.cible-maj .cible-modifier { color: var(--or); }

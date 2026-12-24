@@ -15,15 +15,39 @@ function choisirMode(mode, cible = null) {
   const f = cibleMaj && stock.fiches().find((x) => x.id === cibleMaj);
   $("hero-titre").innerHTML = mode === "maj" ? `Dis ce qui <span class="or">a changé</span>.` : `Raconte. <span class="or">On remplit</span> le reste.`;
   $("hero-aide").textContent = mode === "maj"
-    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "Cite le prospect : « J'ai relancé Okaro, il veut un devis, je le rappelle jeudi ».")
+    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "Choisis un prospect ci-dessous, ou cite-le en dictant : « J'ai relancé Okaro, il veut un devis ».")
     : "30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.";
   $("cible-maj").hidden = !f;
-  $("cible-maj").innerHTML = f ? `<span>Mise à jour de <b>${echapper(f.etablissement || "ce prospect")}</b></span><button type="button" data-cible-retirer>changer</button>` : "";
+  $("cible-maj").innerHTML = f ? `<span>Mise à jour de <b>${echapper(f.etablissement || "ce prospect")}</b></span><span class="cible-actions"><button type="button" class="cible-modifier" data-modifier="${f.id}">Modifier la fiche</button><button type="button" data-cible-retirer>changer</button></span>` : "";
+  // Sans prospect choisi : recherche + derniers prospects
+  $("choix-prospect").hidden = !(mode === "maj" && !f);
+  if (mode === "maj" && !f) { $("cherche-prospect").value = ""; rendreChoixProspect(); }
   $("btn-analyser").textContent = mode === "maj" ? "Mettre à jour" : "Remplir la fiche";
   // Champs propres à un nouveau prospect : cachés en mode mise à jour
   [...document.querySelectorAll(".choix-marque:not(.filtre), #btn-mode-rue, #bilan-jour, .pense"), $("photo").closest(".ligne")].forEach((el) => el && (el.hidden = mode === "maj"));
 }
 document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => choisirMode(b.dataset.mode)));
+
+// Choisir le prospect à mettre à jour : touche = dicter la suite, crayon = modifier la fiche
+function rendreChoixProspect() {
+  const q = sansAccent($("cherche-prospect").value.trim());
+  const tous = stock.fiches().slice().sort((a, b) => (b.modifie_le || b.cree_le || "").localeCompare(a.modifie_le || a.cree_le || ""));
+  const liste = q
+    ? tous.filter((f) => correspond(f, q)).slice(0, 8)
+    : tous.slice(0, 5);
+  $("choix-prospect-titre").textContent = q ? (liste.length ? "Résultats" : "Aucun prospect trouvé") : tous.length ? "Derniers prospects" : "";
+  $("liste-choix-prospect").innerHTML = liste.map((f) => `<div class="ligne-prospect" data-choisir="${f.id}">
+      <div class="lp-texte"><b>${echapper(f.etablissement || "Sans nom")}</b><span>${echapper([marqueDe(f), f.resultat, f.decideur].filter(Boolean).join(" · "))}</span></div>
+      <button type="button" class="lp-modifier" data-modifier="${f.id}" aria-label="Modifier la fiche"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
+    </div>`).join("");
+}
+$("cherche-prospect").addEventListener("input", rendreChoixProspect);
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-choisir]");
+  if (!t || e.target.closest("[data-modifier]")) return;
+  choisirMode("maj", t.dataset.choisir);
+  $("texte").focus();
+});
 
 // Version courte des prospects envoyée à l'IA pour qu'elle trouve le bon
 function listeProspects() {

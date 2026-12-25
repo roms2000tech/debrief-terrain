@@ -324,6 +324,6 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 /* iPhone, appli de l'écran d'accueil : iOS ajoute un voile flou sous l'heure et la batterie
    (bug iOS connu, WebKit 301994). On descend le contenu de la barre sous ce voile. */
 @media (display-mode: standalone) and (max-width: 999px) {
-  header { padding-top: calc(env(safe-area-inset-top, 20px) + 44px); }
-  .menu { padding-top: calc(env(safe-area-inset-top, 20px) + 44px); }
+  header { padding-top: calc(env(safe-area-inset-top, 20px) + 14px); }
+  .menu { padding-top: calc(env(safe-area-inset-top, 20px) + 14px); }
 }

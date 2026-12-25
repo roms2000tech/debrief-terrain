@@ -320,3 +320,10 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .lp-modifier svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .cible-actions { display: flex; gap: 12px; align-items: center; flex: none; }
 .cible-maj .cible-modifier { color: var(--or); }
+
+/* iPhone, appli de l'écran d'accueil : iOS ajoute un voile flou sous l'heure et la batterie
+   (bug iOS connu, WebKit 301994). On descend le contenu de la barre sous ce voile. */
+@media (display-mode: standalone) and (max-width: 999px) {
+  header { padding-top: calc(env(safe-area-inset-top, 20px) + 44px); }
+  .menu { padding-top: calc(env(safe-area-inset-top, 20px) + 44px); }
+}

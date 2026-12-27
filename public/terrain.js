@@ -17,6 +17,11 @@ function positionActuelle(delai = 6000) {
   });
 }
 const dernierePosition = () => { try { return JSON.parse(localStorage.getItem("derniere-position") || "null"); } catch { return null; } };
+// Centre de ta zone de prospection : ta position GPS si connue, sinon la ville choisie dans Réglages
+// (Castelnau-le-Lez par défaut). Sert à choisir la bonne ville quand plusieurs portent le même nom.
+const ZONE_DEFAUT = { nom: "Castelnau-le-Lez", lat: 43.6339, lon: 3.9035 };
+const zoneReglee = () => { try { return JSON.parse(localStorage.getItem("zone") || "null") || ZONE_DEFAUT; } catch { return ZONE_DEFAUT; } };
+const centreZone = () => dernierePosition() || zoneReglee();
 
 async function lireJson(url) {
   const r = await fetch(url);
@@ -32,15 +37,13 @@ async function adresseDepuisPosition(lat, lon) {
 // Coordonnées d'une adresse tapée ou dictée. Priorité aux résultats proches de ta dernière position :
 // « Castelnau » donne Castelnau-le-Lez si tu prospectes vers Montpellier, pas le Castelnau d'à côté de Toulouse.
 async function coordsDepuisAdresse(adresse) {
-  const ici = dernierePosition();
-  const autour = ici ? `&lat=${ici.lat}&lon=${ici.lon}` : "";
-  const d = await lireJson("https://api-adresse.data.gouv.fr/search/?limit=5&q=" + encodeURIComponent(adresse) + autour);
-  const res = (d.features || []).filter((g) => g.properties.score > 0.4)
-    .map((g) => ({ lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0], score: g.properties.score }));
+  const ici = centreZone();
+  const d = await lireJson(`https://api-adresse.data.gouv.fr/search/?limit=5&lat=${ici.lat}&lon=${ici.lon}&q=` + encodeURIComponent(adresse));
+  const res = (d.features || []).filter((g) => g.properties.score > 0.3)
+    .map((g) => ({ lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0] }));
   if (!res.length) return null;
-  const proches = ici ? res.filter((r) => distance(ici, r) < 80000) : [];
-  const g = (proches.length ? proches : res)[0];
-  return { lat: g.lat, lon: g.lon };
+  const proches = res.filter((r) => distance(ici, r) < 60000);
+  return proches[0] || res[0];
 }
 // Commerce cherché par son nom dans OpenStreetMap, autour de la dernière position connue (20 km)
 async function chercherParNom(nom, autour) {
@@ -63,7 +66,7 @@ async function localiser(f, pos) {
         if (a) { f.adresse = a; f.adresse_auto = "position"; }
       }
       if (!f.adresse && f.etablissement) {
-        const r = await chercherParNom(f.etablissement, dernierePosition());
+        const r = await chercherParNom(f.etablissement, centreZone());
         if (r) { f.adresse = r.adresse; f.lat = r.lat; f.lon = r.lon; f.adresse_auto = "nom"; }
       }
     } else if (f.lat == null) {
@@ -77,18 +80,26 @@ async function localiser(f, pos) {
 }
 
 // Coordonnées manquantes des fiches (adresse saisie à la main) : calculées une fois puis gardées
+// Les fiches placées à plus de 60 km de ta zone (ex : le Castelnau d'à côté de Saint-Affrique) sont recalculées
+// une fois par adresse : si l'adresse est vraiment loin, on n'insiste pas.
+const tropLoin = (f) => f.lat != null && f.adresse_auto !== "position" && f.geo_verif !== f.adresse && distance(centreZone(), f) > 60000;
 async function coordonnees(fiches) {
   let change = false;
   for (const f of fiches) {
-    if (f.lat != null || !String(f.adresse || "").trim()) continue;
+    const aRevoir = tropLoin(f);
+    if ((f.lat != null && !aRevoir) || !String(f.adresse || "").trim()) continue;
     try {
       const c = await coordsDepuisAdresse(f.adresse);
       if (c) { Object.assign(f, c); change = true; }
+      if (aRevoir) { f.geo_verif = f.adresse; change = true; }
     } catch { break; }
   }
   if (change) {
     const parId = Object.fromEntries(fiches.map((f) => [f.id, f]));
-    stock.sauver(stock.fiches().map((x) => (parId[x.id] && parId[x.id].lat != null && x.lat == null ? { ...x, lat: parId[x.id].lat, lon: parId[x.id].lon, a_envoyer: true } : x)));
+    stock.sauver(stock.fiches().map((x) => {
+      const n = parId[x.id];
+      return n && n.lat != null && (x.lat !== n.lat || x.lon !== n.lon || x.geo_verif !== n.geo_verif) ? { ...x, lat: n.lat, lon: n.lon, geo_verif: n.geo_verif, a_envoyer: true } : x;
+    }));
   }
   return fiches;
 }
@@ -391,15 +402,22 @@ document.addEventListener("click", (e) => {
 ["rue-nom", "rue-bilan"].forEach((id) => $(id).addEventListener("input", majRue));
 $("rue-adresse").addEventListener("input", () => { $("rue-adresse").dataset.auto = "non"; majRue(); });
 
-// Une fois : les adresses placées loin de ta zone (ex : le mauvais Castelnau) sont recalculées
-if (!localStorage.getItem("migration-geo-1")) {
-  const ici = dernierePosition();
-  if (ici) {
-    stock.sauver(stock.fiches().map((f) => {
-      if (f.lat == null || f.adresse_auto === "position" || distance(ici, f) < 80000) return f;
-      const { lat, lon, ...reste } = f;
-      return reste;
-    }));
-    localStorage.setItem("migration-geo-1", "1");
+// Réglage de la zone de prospection
+function majZoneReglage() { $("reglage-zone").value = zoneReglee().nom; }
+$("reglage-zone").addEventListener("change", async () => {
+  const nom = $("reglage-zone").value.trim();
+  if (!nom) { localStorage.removeItem("zone"); majZoneReglage(); return; }
+  try {
+    const d = await lireJson("https://api-adresse.data.gouv.fr/search/?type=municipality&limit=1&q=" + encodeURIComponent(nom));
+    const g = d.features?.[0];
+    if (!g) throw new Error();
+    localStorage.setItem("zone", JSON.stringify({ nom: g.properties.city || g.properties.label, lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0] }));
+    // Les fiches seront replacées selon la nouvelle zone
+    stock.sauver(stock.fiches().map(({ geo_verif, ...f }) => f));
+    toast("Zone : " + zoneReglee().nom);
+  } catch {
+    toast("Ville introuvable");
   }
-}
+  majZoneReglage();
+});
+majZoneReglage();

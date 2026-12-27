@@ -1,6 +1,6 @@
 // Menu à gauche, rangé par rubriques (Terrain, Suivi, Outils).
 // Téléphone : s'ouvre avec le bouton ☰. Ordinateur : toujours visible.
-let cleMenu = "nouveau";
+let cleMenu = "accueil";
 
 function ouvrirMenu(ouvert) {
   document.body.classList.toggle("menu-ouvert", ouvert);
@@ -25,6 +25,7 @@ function marquerMenu(idEcran) {
 }
 
 const ACTIONS_MENU = {
+  accueil: () => afficher("ecran-accueil"),
   nouveau: () => { choisirMode("nouveau"); afficher("ecran-debrief"); },
   maj: () => { choisirMode("maj"); afficher("ecran-debrief"); },
   rue: () => ouvrirRue(),
@@ -44,4 +45,4 @@ document.querySelectorAll("#menu [data-menu]").forEach((b) => b.addEventListener
   marquerMenu(document.querySelector(".ecran.actif")?.id);
   ouvrirMenu(false);
 }));
-marquerMenu("ecran-debrief");
+marquerMenu("ecran-accueil");

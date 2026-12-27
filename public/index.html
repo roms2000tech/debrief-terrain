@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Débrief Terrain</title>
-  <meta name="theme-color" content="#050516">
+  <meta name="theme-color" content="#000000">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Red+Hat+Display:wght@500;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon-180.png">
@@ -38,9 +38,33 @@
 
   <main>
     <!-- 1. Nouveau débrief -->
-    <section id="ecran-debrief" class="ecran actif">
+    <!-- 0. Accueil façon néobanque -->
+    <section id="ecran-accueil" class="ecran actif">
+      <div class="acc-haut">
+        <button type="button" id="acc-recherche" class="acc-recherche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>Rechercher un prospect</button>
+        <button type="button" id="acc-stats" class="acc-ic" aria-label="Bilan et stats"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg></button>
+      </div>
+      <div class="acc-solde">
+        <button type="button" id="acc-marque" class="acc-marque" aria-label="Changer de marque"></button>
+        <div id="acc-chiffre" class="acc-chiffre"></div>
+        <div id="acc-objectif" class="acc-pastille"></div>
+        <div id="acc-points" class="acc-points"></div>
+      </div>
+      <div class="acc-actions">
+        <button type="button" data-acc="nouveau" class="principale"><span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span>Débriefer</button>
+        <button type="button" data-acc="maj"><span><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span>Mettre à jour</button>
+        <button type="button" data-acc="rue"><span><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg></span>Mode rue</button>
+        <button type="button" data-acc="tournee"><span><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/></svg></span>Tournée</button>
+      </div>
+      <div class="acc-bloc">
+        <div class="acc-bloc-titre"><b>Aujourd'hui</b><button type="button" id="acc-tout">Tout voir</button></div>
+        <div id="acc-liste"></div>
+      </div>
+    </section>
+
+    <section id="ecran-debrief" class="ecran">
       <div class="hero">
-        <h1 class="titre" id="hero-titre">Raconte. <span class="or">On remplit</span> le reste.</h1>
+        <h1 class="titre" id="hero-titre">Raconte. On remplit le reste.</h1>
         <p class="aide" id="hero-aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
       </div>
       <div id="cible-maj" class="cible-maj" hidden></div>
@@ -134,7 +158,7 @@
 
     <!-- 3. Relances -->
     <section id="ecran-relances" class="ecran">
-      <h2 class="titre-ecran">Agenda <span class="or">terrain</span></h2>
+      <h2 class="titre-ecran">Agenda terrain</h2>
       <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
         <button type="button" data-filtre="Go EASY">Go EASY</button>
         <button type="button" data-filtre="Flashbacks">Flashbacks</button>
@@ -150,7 +174,7 @@
 
     <!-- 3 bis. Tournée du jour -->
     <section id="ecran-tournee" class="ecran">
-      <h2 class="titre-ecran">Tournée <span class="or">du jour</span></h2>
+      <h2 class="titre-ecran">Tournée du jour</h2>
       <p id="tournee-info" class="aide"></p>
       <div id="carte" class="carte-tournee"></div>
       <button id="btn-google-maps" class="btn principal" hidden>Ouvrir l'itinéraire dans Google Maps</button>
@@ -161,7 +185,7 @@
 
     <!-- 1 ter. Mode rue -->
     <section id="ecran-rue" class="ecran">
-      <h2 class="titre-ecran">Mode <span class="or">rue</span></h2>
+      <h2 class="titre-ecran">Mode rue</h2>
       <p class="aide">Visite éclair sans IA (gratuit). Nom, adresse et résultat obligatoires.</p>
       <input id="rue-nom" placeholder="Nom du commerce" autocomplete="off">
       <div class="rue-adresse">
@@ -215,7 +239,7 @@
 
     <!-- 4 bis. Bilan et stats -->
     <section id="ecran-bilan" class="ecran">
-      <h2 class="titre-ecran">Bilan <span class="or">et stats</span></h2>
+      <h2 class="titre-ecran">Bilan et stats</h2>
       <div class="choix-marque filtre" role="radiogroup" aria-label="Marque affichée">
         <button type="button" data-filtre="Go EASY">Go EASY</button>
         <button type="button" data-filtre="Flashbacks">Flashbacks</button>
@@ -256,6 +280,7 @@
   <div id="voile-menu" class="voile-menu" hidden></div>
   <nav id="menu" class="menu" aria-label="Menu">
     <a class="marque marque-menu" href="/" aria-label="Accueil"><span class="logo-point"></span>Débrief<span class="fin">Terrain</span></a>
+    <button data-menu="accueil" data-ecran="ecran-accueil"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg><span>Accueil</span></button>
     <p class="menu-sec">Terrain</p>
     <button data-menu="nouveau" data-ecran="ecran-debrief"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Nouveau débrief</span></button>
     <button data-menu="maj" data-ecran="ecran-debrief"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Mettre à jour un prospect</span></button>
@@ -277,5 +302,6 @@
   <script src="/maj.js"></script>
   <script src="/lot.js"></script>
   <script src="/menu.js"></script>
+  <script src="/accueil.js"></script>
 </body>
 </html>

@@ -112,6 +112,8 @@ async function api(chemin, corps) {
 // ---------- Navigation ----------
 function afficher(idEcran) {
   document.querySelectorAll(".ecran").forEach((e) => e.classList.toggle("actif", e.id === idEcran));
+  document.body.classList.toggle("sur-accueil", idEcran === "ecran-accueil");
+  if (idEcran === "ecran-accueil" && typeof rendreAccueil === "function") rendreAccueil();
   if (typeof marquerMenu === "function") marquerMenu(idEcran);
   if (idEcran === "ecran-relances") rendreRelances();
   if (idEcran === "ecran-historique") rendreFiches();
@@ -519,6 +521,8 @@ const MARQUES = ["Go EASY", "Flashbacks"];
 const marqueActive = () => (MARQUES.includes(stock.reglage("marque")) ? stock.reglage("marque") : MARQUES[0]);
 function majMarque() {
   document.querySelectorAll("[data-marque]").forEach((b) => b.classList.toggle("actif", b.dataset.marque === marqueActive()));
+  document.body.dataset.marque = marqueActive() === "Flashbacks" ? "fb" : "ge";
+  if (typeof rendreAccueil === "function") rendreAccueil();
 }
 document.querySelectorAll("[data-marque]").forEach((b) => b.addEventListener("click", () => { stock.regler("marque", b.dataset.marque); majMarque(); }));
 majMarque();
@@ -750,6 +754,9 @@ function terminerSuite() {
 }
 
 const RESULTATS = ["RDV obtenu", "À rappeler", "Pas intéressé", "Absent", "Signé", "Non précisé"];
+// Code couleur : vert = RDV / signé, orange = à relancer, gris = absent, rouge = pas intéressé
+const CLASSE_STATUT = { "RDV obtenu": "st-rdv", "Signé": "st-rdv", "À rappeler": "st-relance", "Absent": "st-absent", "Pas intéressé": "st-non" };
+const tagStatut = (r) => (r ? `<span class="tag ${CLASSE_STATUT[r] || ""}">${echapper(r)}</span>` : "");
 const BLOCS = [
   { titre: "Résultat de la visite", ouvert: true, champs: [["marque", "Marque (pipeline Notion)", MARQUES], ["resultat", "Résultat", RESULTATS]] },
   { titre: "Contexte (tes notes)", ouvert: true, champs: [["contexte", "Tout ce que tu as noté, sans retouche", "zone"]] },
@@ -1116,7 +1123,7 @@ function carteRelance(f, enRetard) {
   return `<div class="carte ${enRetard ? "retard" : ""}" data-ouvrir="${f.id}">
     <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-    <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span> ` : ""}${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
+    <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${tagStatut(f.resultat)} ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span> · ${dateFr(f.date_relance)}${enRetard ? " (en retard)" : ""}</div>
     <div class="meta">${echapper(f.prochaine_etape)}</div>
     ${msg ? `<div class="msg">${echapper(msg)}</div>` : ""}
     <div class="actions">${actions.join("")}</div>
@@ -1202,6 +1209,7 @@ function majPastille() {
   pastille("nb-relances", nRel);
   pastille("nb-rdv", nRdv);
   pastille("nb-menu", n);
+  if (typeof rendreAccueil === "function" && document.body.classList.contains("sur-accueil")) rendreAccueil();
   // Pastille sur l'icône de l'appli installée, si le téléphone le permet
   if (navigator.setAppBadge) n ? navigator.setAppBadge(n).catch(() => {}) : navigator.clearAppBadge().catch(() => {});
 }
@@ -1307,7 +1315,7 @@ function rendreFiches() {
         <button class="crayon" data-modifier="${f.id}" aria-label="Modifier"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
         ${estRdv(f) && f.date_rdv ? `<div class="relance-carte">RDV : ${quandRdv(f)}${f.rdv_fait ? " (fait)" : ""}</div>` : f.date_relance ? `<div class="relance-carte">Relance : ${dateFr(f.date_relance)}${f.relance_faite ? " (faite)" : ""}</div>` : ""}
         <h3>${echapper(f.etablissement || "Sans nom")}</h3>
-        ${doublons.has(f.id) ? `<span class="tag tag-doublon">Doublon</span>` : ""}${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${f.resultat ? `<span class="tag">${echapper(f.resultat)}</span>` : ""}
+        ${doublons.has(f.id) ? `<span class="tag tag-doublon">Doublon</span>` : ""}${f.a_verifier ? `<span class="tag tag-verifier">À vérifier</span>` : ""}${f.marque ? `<span class="tag">${echapper(f.marque)}</span>` : ""}${tagStatut(f.resultat)}
         <div class="meta">${new Date(f.cree_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${echapper(f.decideur)} · <span class="interet-${echapper(f.interet)}">${echapper(f.interet)}</span>${f.exporte && !f.a_envoyer ? " · sauvegardée" : ""}</div>
         <div class="meta">${echapper(f.resume)}</div>
         ${f.photo ? `<img src="${f.photo}" alt="" style="max-width:120px;border-radius:6px;margin-top:6px">` : ""}

@@ -21,32 +21,47 @@ function choisirMode(mode, cible = null) {
   $("cible-maj").innerHTML = f ? `<span>Mise à jour de <b>${echapper(f.etablissement || "ce prospect")}</b></span><span class="cible-actions"><button type="button" class="cible-modifier" data-modifier="${f.id}">Modifier la fiche</button><button type="button" data-cible-retirer>changer</button></span>` : "";
   // Sans prospect choisi : recherche + derniers prospects
   $("choix-prospect").hidden = !(mode === "maj" && !f);
-  if (mode === "maj" && !f) { $("cherche-prospect").value = ""; rendreChoixProspect(); }
+  if (mode === "maj" && !f) { $("cherche-prospect").value = ""; ouvrirCombo(false); }
   $("btn-analyser").textContent = mode === "maj" ? "Mettre à jour" : "Remplir la fiche";
   // Champs propres à un nouveau prospect : cachés en mode mise à jour
   [...document.querySelectorAll(".choix-marque:not(.filtre), #btn-mode-rue, #bilan-jour, .pense"), $("photo").closest(".ligne")].forEach((el) => el && (el.hidden = mode === "maj"));
 }
 document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => choisirMode(b.dataset.mode)));
 
-// Choisir le prospect à mettre à jour : touche = dicter la suite, crayon = modifier la fiche
+// Choisir le prospect à mettre à jour : liste déroulante filtrée par ce que tu tapes.
+// Touche une ligne = dicter la suite pour ce prospect, crayon = modifier la fiche.
+function ouvrirCombo(ouvert) {
+  $("liste-choix-prospect").hidden = !ouvert;
+  $("cherche-prospect").setAttribute("aria-expanded", String(ouvert));
+  $("choix-prospect").classList.toggle("ouvert", ouvert);
+}
 function rendreChoixProspect() {
-  const q = sansAccent($("cherche-prospect").value.trim());
+  const q = $("cherche-prospect").value.trim();
   const tous = stock.fiches().slice().sort((a, b) => (b.modifie_le || b.cree_le || "").localeCompare(a.modifie_le || a.cree_le || ""));
-  const liste = q
-    ? tous.filter((f) => correspond(f, q)).slice(0, 8)
-    : tous.slice(0, 5);
-  $("choix-prospect-titre").textContent = q ? (liste.length ? "Résultats" : "Aucun prospect trouvé") : tous.length ? "Derniers prospects" : "";
-  $("liste-choix-prospect").innerHTML = liste.map((f) => `<div class="ligne-prospect" data-choisir="${f.id}">
-      <div class="lp-texte"><b>${echapper(f.etablissement || "Sans nom")}</b><span>${echapper([marqueDe(f), f.resultat, f.decideur].filter(Boolean).join(" · "))}</span></div>
+  const liste = q ? tous.filter((f) => correspond(f, q)).slice(0, 8) : tous.slice(0, 8);
+  const titre = q ? (liste.length ? "" : "Aucun prospect trouvé") : tous.length ? "Derniers prospects" : "Aucune fiche pour l'instant";
+  $("liste-choix-prospect").innerHTML = (titre ? `<p class="combo-titre">${titre}</p>` : "") + liste.map((f) => `<div class="ligne-prospect" role="option" data-choisir="${f.id}">
+      <div class="lp-texte"><b>${echapper(f.etablissement || "Sans nom")}</b><span>${echapper([marqueDe(f), f.resultat, f.decideur, f.adresse].filter(Boolean).join(" · "))}</span></div>
       <button type="button" class="lp-modifier" data-modifier="${f.id}" aria-label="Modifier la fiche"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4"/></svg></button>
     </div>`).join("");
 }
-$("cherche-prospect").addEventListener("input", rendreChoixProspect);
+$("cherche-prospect").addEventListener("input", () => { rendreChoixProspect(); ouvrirCombo(true); });
+$("cherche-prospect").addEventListener("focus", () => { rendreChoixProspect(); ouvrirCombo(true); });
+$("cherche-prospect").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") ouvrirCombo(false);
+  if (e.key === "Enter") { e.preventDefault(); const premier = $("liste-choix-prospect").querySelector("[data-choisir]"); if (premier) premier.click(); }
+});
+$("combo-ouvrir").addEventListener("click", () => {
+  const ouvert = $("liste-choix-prospect").hidden;
+  if (ouvert) rendreChoixProspect();
+  ouvrirCombo(ouvert);
+});
 document.addEventListener("click", (e) => {
+  if (!e.target.closest("#choix-prospect")) ouvrirCombo(false);
   const t = e.target.closest("[data-choisir]");
   if (!t || e.target.closest("[data-modifier]")) return;
+  ouvrirCombo(false);
   choisirMode("maj", t.dataset.choisir);
-  $("texte").focus();
 });
 
 // Version courte des prospects envoyée à l'IA pour qu'elle trouve le bon

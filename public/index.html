@@ -44,10 +44,12 @@
         <p class="aide" id="hero-aide">30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.</p>
       </div>
       <div id="cible-maj" class="cible-maj" hidden></div>
-      <div id="choix-prospect" class="choix-prospect" hidden>
-        <input id="cherche-prospect" type="search" placeholder="Quel prospect ? Nom, ville, contact..." autocomplete="off">
-        <p class="petit" id="choix-prospect-titre">Derniers prospects</p>
-        <div id="liste-choix-prospect"></div>
+      <div id="choix-prospect" class="choix-prospect combo" hidden>
+        <div class="combo-champ">
+          <input id="cherche-prospect" type="text" enterkeyhint="search" placeholder="Choisis un prospect : tape son nom..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="liste-choix-prospect">
+          <button type="button" id="combo-ouvrir" class="combo-fleche" aria-label="Voir les prospects"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+        </div>
+        <div id="liste-choix-prospect" class="combo-liste" role="listbox" hidden></div>
       </div>
       <div class="choix-marque" role="radiogroup" aria-label="Marque">
         <span class="petit">Pour</span>

@@ -105,7 +105,7 @@ $("verrou-code").addEventListener("input", async () => {
     if ($("verrou-code").value.trim() === code) ouvrirAvecCode(code);
     return;
   }
-  attenteCode = setTimeout(() => $("form-verrou").requestSubmit(), connue ? 900 : 500);
+  $("form-verrou").requestSubmit();
 });
 
 // Retour sur l'appli : on vérifie que la session n'a pas expiré

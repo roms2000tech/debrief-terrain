@@ -15,9 +15,13 @@ function toast(message) {
   setTimeout(() => t.remove(), 2600);
 }
 
+// Raccourcis d'adresse : « Castelnau » tout seul devient « Castelnau-le-Lez »
+const RACCOURCIS = [[/\bcastelnau(?![-\w]|\s+le\s+lez)/gi, "Castelnau-le-Lez"]];
+const raccourcis = (t) => RACCOURCIS.reduce((v, [motif, rempl]) => v.replace(motif, rempl), String(t || ""));
+
 const stock = {
   fiches: () => JSON.parse(localStorage.getItem("fiches") || "[]"),
-  sauver: (f) => localStorage.setItem("fiches", JSON.stringify(f)),
+  sauver: (f) => localStorage.setItem("fiches", JSON.stringify(f.map((x) => (x.adresse && raccourcis(x.adresse) !== x.adresse ? { ...x, adresse: raccourcis(x.adresse) } : x)))),
   reglage: (cle) => localStorage.getItem("reglage-" + cle) || "",
   regler: (cle, val) => localStorage.setItem("reglage-" + cle, val),
 };
@@ -1485,3 +1489,12 @@ else verrouiller();
 // Ouverture depuis la notification du matin : directement sur les relances
 if (new URLSearchParams(location.search).get("ecran") === "relances") { afficher("ecran-relances"); history.replaceState(null, "", "/"); }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+
+// Raccourci appliqué dès que tu quittes le champ adresse de la fiche
+document.addEventListener("focusout", (e) => {
+  if (e.target.matches?.('#form-fiche [name="adresse"]')) e.target.value = raccourcis(e.target.value);
+});
+// Fiches déjà enregistrées avec « Castelnau » : corrigées à l'ouverture
+if (stock.fiches().some((f) => f.adresse && raccourcis(f.adresse) !== f.adresse)) {
+  stock.sauver(stock.fiches().map((f) => (f.adresse && raccourcis(f.adresse) !== f.adresse ? { ...f, a_envoyer: true } : f)));
+}

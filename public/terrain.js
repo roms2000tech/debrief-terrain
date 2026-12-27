@@ -38,6 +38,7 @@ async function adresseDepuisPosition(lat, lon) {
 // Coordonnées d'une adresse tapée ou dictée. Priorité aux résultats proches de ta dernière position :
 // « Castelnau » donne Castelnau-le-Lez si tu prospectes vers Montpellier, pas le Castelnau d'à côté de Toulouse.
 async function coordsDepuisAdresse(adresse) {
+  adresse = raccourcis(adresse);
   const ici = centreZone();
   const d = await lireJson(`https://api-adresse.data.gouv.fr/search/?limit=5&lat=${ici.lat}&lon=${ici.lon}&q=` + encodeURIComponent(adresse));
   const res = (d.features || []).filter((g) => g.properties.score > 0.3)
@@ -325,7 +326,7 @@ async function visiteEclair(btn) {
   try {
     const resultat = rueResultat;
     const nom = $("rue-nom").value.trim();
-    const adresse = $("rue-adresse").value.trim();
+    const adresse = raccourcis($("rue-adresse").value.trim());
     const bilan = $("rue-bilan").value.trim();
     const pos = ruePos;
     const maintenant = new Date().toISOString();
@@ -410,6 +411,7 @@ document.addEventListener("click", (e) => {
 
 ["rue-nom", "rue-bilan"].forEach((id) => $(id).addEventListener("input", majRue));
 $("rue-adresse").addEventListener("input", () => { $("rue-adresse").dataset.auto = "non"; majRue(); });
+$("rue-adresse").addEventListener("blur", () => { $("rue-adresse").value = raccourcis($("rue-adresse").value); });
 
 // Réglage de la zone de prospection
 function majZoneReglage() { $("reglage-zone").value = zoneReglee().nom; }
@@ -433,7 +435,7 @@ majZoneReglage();
 
 // Adresse corrigée depuis la tournée : la fiche est mise à jour et replacée sur la carte
 async function changerAdresse(id, btn) {
-  const adresse = $("edit-" + id).querySelector("input").value.trim();
+  const adresse = raccourcis($("edit-" + id).querySelector("input").value.trim());
   if (!adresse) return toast("Tape une adresse");
   const fin = boutonEnCours(btn, "...");
   try {

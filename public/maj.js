@@ -15,12 +15,15 @@ function choisirMode(mode, cible = null) {
   const f = cibleMaj && stock.fiches().find((x) => x.id === cibleMaj);
   $("hero-titre").innerHTML = mode === "maj" ? `Dis ce qui <span class="or">a changé</span>.` : `Raconte. <span class="or">On remplit</span> le reste.`;
   $("hero-aide").textContent = mode === "maj"
-    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "Choisis un prospect ci-dessous, ou cite-le en dictant : « J'ai relancé Okaro, il veut un devis ».")
+    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "D'abord, choisis le prospect à mettre à jour.")
     : "30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.";
   $("cible-maj").hidden = !f;
   $("cible-maj").innerHTML = f ? `<span>Mise à jour de <b>${echapper(f.etablissement || "ce prospect")}</b></span><span class="cible-actions"><button type="button" class="cible-modifier" data-modifier="${f.id}">Modifier la fiche</button><button type="button" data-cible-retirer>changer</button></span>` : "";
   // Sans prospect choisi : recherche + derniers prospects
   $("choix-prospect").hidden = !(mode === "maj" && !f);
+  // Tant qu'aucun prospect n'est choisi : ni micro ni zone de texte
+  $("ecran-debrief").classList.toggle("attente-choix", mode === "maj" && !f);
+  $("ecran-debrief").classList.toggle("mode-maj", mode === "maj");
   if (mode === "maj" && !f) { $("cherche-prospect").value = ""; ouvrirCombo(false); }
   $("btn-analyser").textContent = mode === "maj" ? "Mettre à jour" : "Remplir la fiche";
   // Champs propres à un nouveau prospect : cachés en mode mise à jour

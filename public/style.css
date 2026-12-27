@@ -331,3 +331,7 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   header { padding-top: calc(env(safe-area-inset-top, 20px) + 14px); }
   .menu { padding-top: calc(env(safe-area-inset-top, 20px) + 14px); }
 }
+
+/* Mettre à jour : rien à dicter ou écrire tant qu'aucun prospect n'est choisi */
+#ecran-debrief.attente-choix :is(#btn-micro, #micro-info, #btn-coller, #texte, #btn-analyser, #etat-analyse, #file-attente, #bandeau-brouillons, #apercu-photo) { display: none !important; }
+#ecran-debrief.mode-maj #bandeau-brouillons { display: none !important; }

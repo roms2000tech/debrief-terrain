@@ -21,7 +21,8 @@ const dernierePosition = () => { try { return JSON.parse(localStorage.getItem("d
 // (Castelnau-le-Lez par défaut). Sert à choisir la bonne ville quand plusieurs portent le même nom.
 const ZONE_DEFAUT = { nom: "Castelnau-le-Lez", lat: 43.6339, lon: 3.9035 };
 const zoneReglee = () => { try { return JSON.parse(localStorage.getItem("zone") || "null") || ZONE_DEFAUT; } catch { return ZONE_DEFAUT; } };
-const centreZone = () => dernierePosition() || zoneReglee();
+// Pour les adresses, on se fie à ta zone (pas au GPS) : en déplacement ailleurs, « Castelnau » reste Castelnau-le-Lez.
+const centreZone = () => zoneReglee();
 
 async function lireJson(url) {
   const r = await fetch(url);
@@ -66,7 +67,7 @@ async function localiser(f, pos) {
         if (a) { f.adresse = a; f.adresse_auto = "position"; }
       }
       if (!f.adresse && f.etablissement) {
-        const r = await chercherParNom(f.etablissement, centreZone());
+        const r = await chercherParNom(f.etablissement, dernierePosition() || centreZone());
         if (r) { f.adresse = r.adresse; f.lat = r.lat; f.lon = r.lon; f.adresse_auto = "nom"; }
       }
     } else if (f.lat == null) {
@@ -82,7 +83,7 @@ async function localiser(f, pos) {
 // Coordonnées manquantes des fiches (adresse saisie à la main) : calculées une fois puis gardées
 // Les fiches placées à plus de 60 km de ta zone (ex : le Castelnau d'à côté de Saint-Affrique) sont recalculées
 // une fois par adresse : si l'adresse est vraiment loin, on n'insiste pas.
-const tropLoin = (f) => f.lat != null && f.adresse_auto !== "position" && f.geo_verif !== f.adresse && distance(centreZone(), f) > 60000;
+const tropLoin = (f) => f.lat != null && f.adresse_auto !== "position" && f.geo_verif2 !== f.adresse && distance(centreZone(), f) > 60000;
 async function coordonnees(fiches) {
   let change = false;
   for (const f of fiches) {
@@ -91,14 +92,14 @@ async function coordonnees(fiches) {
     try {
       const c = await coordsDepuisAdresse(f.adresse);
       if (c) { Object.assign(f, c); change = true; }
-      if (aRevoir) { f.geo_verif = f.adresse; change = true; }
+      if (aRevoir) { f.geo_verif2 = f.adresse; change = true; }
     } catch { break; }
   }
   if (change) {
     const parId = Object.fromEntries(fiches.map((f) => [f.id, f]));
     stock.sauver(stock.fiches().map((x) => {
       const n = parId[x.id];
-      return n && n.lat != null && (x.lat !== n.lat || x.lon !== n.lon || x.geo_verif !== n.geo_verif) ? { ...x, lat: n.lat, lon: n.lon, geo_verif: n.geo_verif, a_envoyer: true } : x;
+      return n && n.lat != null && (x.lat !== n.lat || x.lon !== n.lon || x.geo_verif2 !== n.geo_verif2) ? { ...x, lat: n.lat, lon: n.lon, geo_verif2: n.geo_verif2, a_envoyer: true } : x;
     }));
   }
   return fiches;
@@ -171,11 +172,17 @@ async function ouvrirTournee() {
   $("tournee-liste").innerHTML = ordre.map((f, k) => `<div class="carte arret">
       <span class="num-arret">${k + 1}</span>
       <div class="arret-texte"><h3>${echapper(f.etablissement || "Sans nom")}</h3>
-      <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.adresse || "")}</div>
+      <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.adresse || "")} <button class="lien-adresse" data-adresse-arret="${f.id}">modifier</button></div>
+      <div class="edit-adresse" id="edit-${f.id}" hidden><input value="${echapper(f.adresse || "")}" placeholder="Adresse complète, ex : 12 rue du Lez, Castelnau-le-Lez"><button class="btn principal petit-btn" data-valider-adresse="${f.id}">OK</button></div>
       <div class="meta">${rdvOuvert(f) ? "RDV" + (f.heure_rdv ? " à " + heureFr(f.heure_rdv) : "") : echapper(f.prochaine_etape || "")}</div></div>
       <button class="btn lien petit-btn" data-retirer-arret="${f.id}">Retirer</button>
     </div>`).join("")
-    + (sansLieu.length ? `<p class="petit">Sans adresse, donc pas sur la carte : ${sansLieu.map((f) => echapper(f.etablissement || "Sans nom")).join(", ")}.</p>` : "")
+    + sansLieu.map((f) => `<div class="carte arret sans-lieu">
+      <span class="num-arret">?</span>
+      <div class="arret-texte"><h3>${echapper(f.etablissement || "Sans nom")}</h3>
+      <div class="meta">${f.adresse ? "Adresse introuvable : " + echapper(f.adresse) : "Pas d'adresse"}</div>
+      <div class="edit-adresse" id="edit-${f.id}"><input value="${echapper(f.adresse || "")}" placeholder="Adresse complète, ex : 12 rue du Lez, Castelnau-le-Lez"><button class="btn principal petit-btn" data-valider-adresse="${f.id}">OK</button></div></div>
+    </div>`).join("")
     + (retiresTournee.size ? `<button class="btn lien" id="btn-remettre-arrets">Remettre les arrêts retirés</button>` : "");
   dessinerCarte(pos, ordre);
 }
@@ -397,6 +404,8 @@ document.addEventListener("click", (e) => {
   else if (t.dataset.retirerArret) { retiresTournee.add(t.dataset.retirerArret); ouvrirTournee(); }
   else if (t.id === "btn-remettre-arrets") { retiresTournee = new Set(); ouvrirTournee(); }
   else if (t.id === "btn-tournee-retour") afficher("ecran-relances");
+  else if (t.dataset.adresseArret) { const z = $("edit-" + t.dataset.adresseArret); z.hidden = !z.hidden; if (!z.hidden) z.querySelector("input").focus(); }
+  else if (t.dataset.validerAdresse) changerAdresse(t.dataset.validerAdresse, t);
 });
 
 ["rue-nom", "rue-bilan"].forEach((id) => $(id).addEventListener("input", majRue));
@@ -413,7 +422,7 @@ $("reglage-zone").addEventListener("change", async () => {
     if (!g) throw new Error();
     localStorage.setItem("zone", JSON.stringify({ nom: g.properties.city || g.properties.label, lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0] }));
     // Les fiches seront replacées selon la nouvelle zone
-    stock.sauver(stock.fiches().map(({ geo_verif, ...f }) => f));
+    stock.sauver(stock.fiches().map(({ geo_verif2, ...f }) => f));
     toast("Zone : " + zoneReglee().nom);
   } catch {
     toast("Ville introuvable");
@@ -421,3 +430,23 @@ $("reglage-zone").addEventListener("change", async () => {
   majZoneReglage();
 });
 majZoneReglage();
+
+// Adresse corrigée depuis la tournée : la fiche est mise à jour et replacée sur la carte
+async function changerAdresse(id, btn) {
+  const adresse = $("edit-" + id).querySelector("input").value.trim();
+  if (!adresse) return toast("Tape une adresse");
+  const fin = boutonEnCours(btn, "...");
+  try {
+    const c = await coordsDepuisAdresse(adresse).catch(() => null);
+    stock.sauver(stock.fiches().map((f) => {
+      if (f.id !== id) return f;
+      const { lat, lon, adresse_auto, geo_verif2, ...reste } = f;
+      return { ...reste, adresse, ...(c || {}), geo_verif2: adresse, modifie_le: new Date().toISOString(), a_envoyer: true };
+    }));
+    synchroniser();
+    toast(c ? "Adresse mise à jour" : "Adresse gardée, mais introuvable sur la carte");
+  } finally {
+    fin();
+  }
+  ouvrirTournee();
+}

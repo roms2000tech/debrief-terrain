@@ -346,3 +346,9 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 #btn-rue-enregistrer:disabled { opacity: .45; }
 #rue-visites { margin-top: 6px; }
 #btn-rue-debrief { width: 100%; margin-top: 10px; }
+
+/* Tournée : modifier l'adresse d'un arrêt */
+.lien-adresse { font: inherit; font-size: 13px; background: none; border: 0; padding: 0 0 0 4px; color: var(--or); text-decoration: underline; cursor: pointer; }
+.edit-adresse { display: flex; gap: 8px; margin-top: 8px; }
+.edit-adresse input { flex: 1; min-width: 0; }
+.arret.sans-lieu { border-style: dashed; }

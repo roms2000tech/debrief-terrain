@@ -551,3 +551,15 @@ html.nuit .menu button { color: var(--doux-2); }
 html.nuit .menu button.actif { color: var(--or); }
 html.nuit .choix-marque button { color: var(--doux-2); }
 html.nuit .choix-marque button.actif { color: #000; }
+
+/* Mettre à jour : recherche stable sur téléphone (liste dans la page, rien ne flotte) */
+#ecran-debrief.attente-choix .hero { text-align: left; padding-top: 0; }
+#ecran-debrief.attente-choix .hero .titre { font-size: 26px; margin: 14px 0 4px; }
+#ecran-debrief.attente-choix .hero .aide { margin: 0 0 12px; max-width: none; }
+#ecran-debrief.attente-choix .combo { margin: 0 0 14px; }
+#ecran-debrief.attente-choix .combo-fleche { display: none; }
+#ecran-debrief.attente-choix .combo-champ input { padding-right: 14px; height: 52px; }
+#ecran-debrief.attente-choix .combo-liste { position: static; display: grid !important; max-height: none; overflow: visible; margin-top: 10px; padding: 0; gap: 8px; background: none; border: 0; box-shadow: none; }
+#ecran-debrief.attente-choix .combo-titre { margin: 4px 2px 0; color: var(--doux); }
+.ligne-prospect { min-height: 62px; }
+html.nuit #ecran-debrief.attente-choix .combo-liste { background: none !important; }

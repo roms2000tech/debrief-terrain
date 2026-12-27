@@ -13,9 +13,9 @@ function choisirMode(mode, cible = null) {
   cibleMaj = mode === "maj" ? cible : null;
   document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("actif", b.dataset.mode === mode));
   const f = cibleMaj && stock.fiches().find((x) => x.id === cibleMaj);
-  $("hero-titre").innerHTML = mode === "maj" ? `Dis ce qui <span class="or">a changé</span>.` : `Raconte. <span class="or">On remplit</span> le reste.`;
+  $("hero-titre").textContent = mode === "maj" ? (f ? "Dis ce qui a changé." : "Mettre à jour un prospect") : "Raconte. On remplit le reste.";
   $("hero-aide").textContent = mode === "maj"
-    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "D'abord, choisis le prospect à mettre à jour.")
+    ? (f ? "Relance, RDV, devis, nouvelle info : dis-le, la fiche se met à jour." : "Choisis le prospect, puis dis ce qui a changé.")
     : "30 secondes au micro : qui, besoin, objection, offre, suite. L'IA crée la fiche et programme la relance.";
   $("cible-maj").hidden = !f;
   $("cible-maj").innerHTML = f ? `<span>Mise à jour de <b>${echapper(f.etablissement || "ce prospect")}</b></span><span class="cible-actions"><button type="button" class="cible-modifier" data-modifier="${f.id}">Modifier la fiche</button><button type="button" data-cible-retirer>changer</button></span>` : "";
@@ -24,7 +24,8 @@ function choisirMode(mode, cible = null) {
   // Tant qu'aucun prospect n'est choisi : ni micro ni zone de texte
   $("ecran-debrief").classList.toggle("attente-choix", mode === "maj" && !f);
   $("ecran-debrief").classList.toggle("mode-maj", mode === "maj");
-  if (mode === "maj" && !f) { $("cherche-prospect").value = ""; ouvrirCombo(false); }
+  // Liste toujours affichée sous la recherche (pas de menu flottant qui bouge sur téléphone)
+  if (mode === "maj" && !f) { $("cherche-prospect").value = ""; rendreChoixProspect(); ouvrirCombo(true); }
   $("btn-analyser").textContent = mode === "maj" ? "Mettre à jour" : "Remplir la fiche";
   // Champs propres à un nouveau prospect : cachés en mode mise à jour
   [...document.querySelectorAll(".choix-marque:not(.filtre), #btn-mode-rue, #bilan-jour, .pense"), $("photo").closest(".ligne")].forEach((el) => el && (el.hidden = mode === "maj"));
@@ -34,6 +35,7 @@ document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("clic
 // Choisir le prospect à mettre à jour : liste déroulante filtrée par ce que tu tapes.
 // Touche une ligne = dicter la suite pour ce prospect, crayon = modifier la fiche.
 function ouvrirCombo(ouvert) {
+  if ($("ecran-debrief").classList.contains("attente-choix")) ouvert = true;
   $("liste-choix-prospect").hidden = !ouvert;
   $("cherche-prospect").setAttribute("aria-expanded", String(ouvert));
   $("choix-prospect").classList.toggle("ouvert", ouvert);
@@ -49,7 +51,11 @@ function rendreChoixProspect() {
     </div>`).join("");
 }
 $("cherche-prospect").addEventListener("input", () => { rendreChoixProspect(); ouvrirCombo(true); });
-$("cherche-prospect").addEventListener("focus", () => { rendreChoixProspect(); ouvrirCombo(true); });
+$("cherche-prospect").addEventListener("focus", () => {
+  rendreChoixProspect(); ouvrirCombo(true);
+  // Sur téléphone : le champ remonte en haut de l'écran, la liste reste juste dessous, au-dessus du clavier
+  if (innerWidth < 1000) setTimeout(() => window.scrollTo({ top: $("choix-prospect").getBoundingClientRect().top + scrollY - 76, behavior: "smooth" }), 250);
+});
 $("cherche-prospect").addEventListener("keydown", (e) => {
   if (e.key === "Escape") ouvrirCombo(false);
   if (e.key === "Enter") { e.preventDefault(); const premier = $("liste-choix-prospect").querySelector("[data-choisir]"); if (premier) premier.click(); }

@@ -291,7 +291,6 @@ function manqueRue() {
   if (!$("rue-nom").value.trim()) manque.push("le nom");
   if (!$("rue-adresse").value.trim()) manque.push("l'adresse");
   if (!rueResultat) manque.push("le résultat");
-  else if (rueResultat !== "Absent" && !$("rue-bilan").value.trim()) manque.push("le bilan");
   return manque;
 }
 function majRue() {
@@ -317,7 +316,7 @@ async function visiteEclair(btn) {
     const existante = trouverDoublon(base);
     const absent = resultat === "Absent";
     const jour = new Date().toLocaleDateString("fr-FR");
-    const note = absent ? `Passage du ${jour} : absent.` : `Passage du ${jour} : pas intéressé.\n${bilan}`;
+    const note = absent ? `Passage du ${jour} : absent.` : `Passage du ${jour} : pas intéressé.${bilan ? "\n" + bilan : ""}`;
     if (existante) {
       const maj = {
         ...existante,
@@ -328,7 +327,7 @@ async function visiteEclair(btn) {
         date_relance: absent ? existante.date_relance : "",
         relance_faite: absent ? existante.relance_faite : true,
         contexte: [existante.contexte, note].filter(Boolean).join("\n\n---\n\n"),
-        suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé : " + bilan }],
+        suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé" + (bilan ? " : " + bilan : "") }],
         modifie_le: maintenant,
         derniere_visite: maintenant,
         visite_rue: maintenant,
@@ -340,7 +339,7 @@ async function visiteEclair(btn) {
       const f = {
         id: nouvelId(), cree_le: maintenant, marque: base.marque, etablissement: nom, adresse, resultat,
         interet: absent ? "inconnu" : "froid", prochaine_etape: absent ? "Repasser" : "Perdu",
-        resume: absent ? "Passé, personne sur place." : bilan, contexte: note,
+        resume: absent ? "Passé, personne sur place." : bilan || "Pas intéressé.", contexte: note,
         relance_faite: !absent, a_envoyer: true, visite_eclair: true, visite_rue: maintenant,
       };
       // Coordonnées : position GPS si l'adresse vient d'elle, sinon calculées depuis l'adresse tapée

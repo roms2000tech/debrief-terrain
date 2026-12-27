@@ -21,8 +21,10 @@ let iconeVoulue = iconeActuelle();
 function majChoixIcone() {
   document.querySelectorAll("[data-icone]").forEach((b) => b.classList.toggle("actif", b.dataset.icone === iconeVoulue));
   $("etapes-icone").hidden = iconeVoulue === iconeActuelle();
+  $("lien-icone-texte").value = `${location.origin}/?icone=${iconeVoulue}`;
 }
 document.querySelectorAll("[data-icone]").forEach((b) => b.addEventListener("click", () => { iconeVoulue = b.dataset.icone; majChoixIcone(); }));
+$("lien-icone-texte").addEventListener("focus", (e) => e.target.select());
 $("btn-copier-icone").addEventListener("click", async () => {
   const lien = `${location.origin}/?icone=${iconeVoulue}`;
   try { await navigator.clipboard.writeText(lien); toast("Lien copié, colle-le dans Safari"); }

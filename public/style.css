@@ -575,3 +575,4 @@ html.nuit .verrou input:focus { background: var(--surface); }
 .etapes-icone p { margin: 0 0 8px; }
 .etapes-icone ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.45; }
 .etapes-icone .btn { width: auto; margin: 0; }
+.lien-icone { display: block; margin-top: 8px; font-size: 14px; padding: 10px 12px; }

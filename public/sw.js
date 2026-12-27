@@ -1,7 +1,7 @@
 // Service worker : permet l'installation et l'ouverture de l'appli sans réseau.
 // Change VERSION à chaque mise à jour des fichiers pour forcer le rafraîchissement.
-const VERSION = "v49";
-const FICHIERS = ["/", "/index.html", "/app.js", "/terrain.js", "/objections.js", "/maj.js", "/lot.js", "/menu.js", "/accueil.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-180.png"];
+const VERSION = "v50";
+const FICHIERS = ["/", "/index.html", "/app.js", "/terrain.js", "/objections.js", "/maj.js", "/lot.js", "/menu.js", "/accueil.js", "/theme.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-180.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS)));
@@ -21,7 +21,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(e.request)
       .then((r) => { const copie = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copie)); return r; })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match("/index.html")))
+      .catch(() => caches.match(e.request).then((r) => r || (e.request.mode === "navigate" ? caches.match("/index.html") : Response.error())))
   );
 });
 

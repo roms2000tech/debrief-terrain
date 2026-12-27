@@ -504,3 +504,50 @@ input[type=date], input[type=time] { color-scheme: light; }
 .menu { box-shadow: none; }
 body.menu-ouvert .menu { box-shadow: 20px 0 60px rgba(0,0,0,.12); }
 .acc-actions button { white-space: nowrap; }
+
+/* Choix de l'affichage (Réglages) et bouton rapide du menu */
+.label-theme { font-size: 13px; color: var(--doux); font-weight: 500; margin: 4px 0 6px; }
+.choix-theme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+.choix-theme button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 46px; border: 1px solid var(--bord); border-radius: 14px; background: var(--fond-carte); color: var(--texte); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.choix-theme button.actif { border-color: var(--or); background: var(--or-doux); color: var(--or); }
+.choix-theme svg, .btn-theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.menu .btn-theme { margin-top: auto; border-top: 1px solid var(--bord); border-radius: 0; padding-top: 16px; }
+.btn-theme .ic-jour { display: none; }
+html.nuit .btn-theme .ic-jour { display: block; } html.nuit .btn-theme .ic-nuit { display: none; }
+
+/* ================= Mode nuit ================= */
+:root { --fond-carte: #fff; }
+html.nuit {
+  --nuit: #000; --nuit-2: #000; --surface: #1a1a1c; --surface-2: #26262a; --bord: #2c2c30; --fond-carte: #121214;
+  --texte: #f5f5f3; --doux: #9a9a96; --doux-2: #d4d4d0;
+  --or-doux: rgba(252,76,2,.16); --or-bord: rgba(252,76,2,.45);
+  --st-rdv: #34d17a; --st-relance: #f5a524; --st-absent: #8a8a85; --st-non: #ff6b5b;
+  color-scheme: dark;
+}
+html.nuit, html.nuit .ciel { background: #000; }
+html.nuit header { background: #000; border-bottom-color: #1c1c1f; }
+html.nuit .carte, html.nuit .bloc, html.nuit .tuile, html.nuit .bilan, html.nuit .ligne-prospect, html.nuit .maj-ligne, html.nuit .q-choix button,
+html.nuit .acc-actions button, html.nuit .menu, html.nuit .combo-liste, html.nuit .fiche-lieu, html.nuit .btn-maj { background: var(--fond-carte) !important; }
+html.nuit textarea:focus, html.nuit input:focus, html.nuit select:focus { background: var(--surface); }
+html.nuit select option { background: #1a1a1c; color: var(--texte); }
+html.nuit input[type=date], html.nuit input[type=time] { color-scheme: dark; }
+html.nuit .choix-marque button.actif { background: #f5f5f3; color: #000; }
+html.nuit .toast { background: #f5f5f3; color: #000; }
+html.nuit .tag { color: #c9c9c5; }
+html.nuit .tag.st-rdv { background: rgba(52,209,122,.15); } html.nuit .tag.st-relance { color: var(--st-relance); background: rgba(245,165,36,.15); }
+html.nuit .tag.st-non { background: rgba(255,107,91,.15); } html.nuit .tag-verifier { background: rgba(37,99,235,.2); color: #7aa7ff; }
+html.nuit .relance-carte { color: var(--st-relance); }
+html.nuit .bandeau { background: rgba(37,99,235,.12); border-color: rgba(37,99,235,.35); }
+html.nuit .acc-ligne { border-bottom-color: #1c1c1f; }
+html.nuit .acc-barres i { background: rgba(252,76,2,.3); } html.nuit .acc-barres i.auj { background: var(--or); }
+html.nuit .acc-ouvrir { background: #121214; color: var(--texte); }
+html.nuit .acc-carte, html.nuit .leaflet-container { background: #1a1a1c; }
+html.nuit .acc-carte .leaflet-tile-pane, html.nuit #carte .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }
+html.nuit .fiche-lieu::before { background: #3a3a3e; }
+html.nuit .voile-menu { background: rgba(0,0,0,.6); }
+html.nuit .retard { border-color: rgba(255,107,91,.45); }
+html.nuit .infos-lieu li { border-bottom-color: #1c1c1f; }
+html.nuit .menu button { color: var(--doux-2); }
+html.nuit .menu button.actif { color: var(--or); }
+html.nuit .choix-marque button { color: var(--doux-2); }
+html.nuit .choix-marque button.actif { color: #000; }

@@ -55,6 +55,7 @@ function verrouiller(message = "", oublier = false) {
   session.fermer();
   if (oublier) localStorage.removeItem("code-empreinte");
   $("verrou").hidden = false;
+  if (typeof appliquerTheme === "function") appliquerTheme();
   $("verrou-info").textContent = message;
   $("verrou-code").value = "";
   setTimeout(() => $("verrou-code").focus(), 50);
@@ -87,6 +88,7 @@ function ouvrirAvecCode(code) {
   codeSession = code;
   session.prolonger();
   $("verrou").hidden = true;
+  if (typeof appliquerTheme === "function") appliquerTheme();
   $("verrou-code").blur();
   miseAJour();
 }

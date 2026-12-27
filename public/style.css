@@ -563,3 +563,11 @@ html.nuit .choix-marque button.actif { color: #000; }
 #ecran-debrief.attente-choix .combo-titre { margin: 4px 2px 0; color: var(--doux); }
 .ligne-prospect { min-height: 62px; }
 html.nuit #ecran-debrief.attente-choix .combo-liste { background: none !important; }
+
+/* Écran du code : toujours en mode jour, même si le mode nuit est choisi */
+html.nuit .verrou {
+  --surface: #f4f4f2; --surface-2: #ebebe8; --bord: #e4e4e0; --fond-carte: #fff;
+  --texte: #1a1a1a; --doux: #6f6f6b; --doux-2: #333330; --or-doux: #fff1ea; --or-bord: #ffc7ad;
+  background: #fff; color: var(--doux-2); color-scheme: light;
+}
+html.nuit .verrou input:focus { background: #fff; }

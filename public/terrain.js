@@ -205,7 +205,7 @@ function dessinerCarte(pos, ordre) {
       .addTo(carteTournee);
     points.push([f.lat, f.lon]);
   });
-  if (points.length > 1) L.polyline(points, { color: "#f0be22", weight: 3, dashArray: "6 6" }).addTo(carteTournee);
+  if (points.length > 1) L.polyline(points, { color: "#fc4c02", weight: 4 }).addTo(carteTournee);
   setTimeout(() => {
     carteTournee.invalidateSize();
     if (points.length) carteTournee.fitBounds(points, { padding: [30, 30], maxZoom: 16 });

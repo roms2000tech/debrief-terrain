@@ -14,3 +14,18 @@ document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("cli
 $("btn-theme").addEventListener("click", () => choisirTheme(document.documentElement.classList.contains("nuit") ? "jour" : "nuit"));
 requeteSombre.addEventListener("change", appliquerTheme);
 appliquerTheme();
+
+// Icône de l'écran d'accueil : on prépare le lien à rouvrir dans Safari pour réinstaller avec l'autre icône
+const iconeActuelle = () => localStorage.getItem("icone") || "clair";
+let iconeVoulue = iconeActuelle();
+function majChoixIcone() {
+  document.querySelectorAll("[data-icone]").forEach((b) => b.classList.toggle("actif", b.dataset.icone === iconeVoulue));
+  $("etapes-icone").hidden = iconeVoulue === iconeActuelle();
+}
+document.querySelectorAll("[data-icone]").forEach((b) => b.addEventListener("click", () => { iconeVoulue = b.dataset.icone; majChoixIcone(); }));
+$("btn-copier-icone").addEventListener("click", async () => {
+  const lien = `${location.origin}/?icone=${iconeVoulue}`;
+  try { await navigator.clipboard.writeText(lien); toast("Lien copié, colle-le dans Safari"); }
+  catch { prompt("Copie ce lien :", lien); }
+});
+majChoixIcone();

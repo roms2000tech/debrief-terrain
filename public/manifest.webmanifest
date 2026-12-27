@@ -3,7 +3,7 @@
   "short_name": "Débrief",
   "description": "Débrief vocal après visite, fiche remplie par l'IA, relances du jour.",
   "lang": "fr",
-  "start_url": "/",
+  "start_url": "/?icone=clair",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",

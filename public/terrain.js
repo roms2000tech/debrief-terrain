@@ -29,11 +29,18 @@ async function adresseDepuisPosition(lat, lon) {
   const d = await lireJson(`https://api-adresse.data.gouv.fr/reverse/?lon=${lon}&lat=${lat}&limit=1`);
   return d.features?.[0]?.properties?.label || "";
 }
-// Coordonnées d'une adresse tapée ou dictée
+// Coordonnées d'une adresse tapée ou dictée. Priorité aux résultats proches de ta dernière position :
+// « Castelnau » donne Castelnau-le-Lez si tu prospectes vers Montpellier, pas le Castelnau d'à côté de Toulouse.
 async function coordsDepuisAdresse(adresse) {
-  const d = await lireJson("https://api-adresse.data.gouv.fr/search/?limit=1&q=" + encodeURIComponent(adresse));
-  const g = d.features?.[0];
-  return g && g.properties.score > 0.4 ? { lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0] } : null;
+  const ici = dernierePosition();
+  const autour = ici ? `&lat=${ici.lat}&lon=${ici.lon}` : "";
+  const d = await lireJson("https://api-adresse.data.gouv.fr/search/?limit=5&q=" + encodeURIComponent(adresse) + autour);
+  const res = (d.features || []).filter((g) => g.properties.score > 0.4)
+    .map((g) => ({ lat: g.geometry.coordinates[1], lon: g.geometry.coordinates[0], score: g.properties.score }));
+  if (!res.length) return null;
+  const proches = ici ? res.filter((r) => distance(ici, r) < 80000) : [];
+  const g = (proches.length ? proches : res)[0];
+  return { lat: g.lat, lon: g.lon };
 }
 // Commerce cherché par son nom dans OpenStreetMap, autour de la dernière position connue (20 km)
 async function chercherParNom(nom, autour) {
@@ -189,7 +196,7 @@ let suiviPosition = null;
 
 function ouvrirRue() {
   afficher("ecran-rue");
-  $("rue-nom").value = "";
+  viderRue();
   majAutour();
   if (navigator.geolocation && suiviPosition == null) {
     suiviPosition = navigator.geolocation.watchPosition((p) => {
@@ -245,54 +252,124 @@ function carteResume(f, d) {
     <div class="ligne-resume"><h3>${echapper(f.etablissement || "Sans nom")}</h3><span class="distance">${distanceFr(d)}</span></div>
     <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}<span class="interet-${echapper(f.interet)}">${echapper(f.interet || "")}</span> · ${echapper(f.adresse || "")}</div>
     <dl>${lignes.map(([k, v]) => `<dt>${k}</dt><dd>${echapper(v)}</dd>`).join("")}</dl>
-    <div class="actions">${tel ? `<a href="tel:${tel}">Appeler</a>` : ""}<a href="https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}" target="_blank" rel="noopener">Y aller</a><button data-modifier="${f.id}">Ouvrir la fiche</button></div>
+    <div class="actions">${tel ? `<a href="tel:${tel}">Appeler</a>` : ""}<a href="https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}" target="_blank" rel="noopener">Y aller</a><button data-modifier="${f.id}">Ouvrir la fiche</button><button data-supprimer="${f.id}">Supprimer</button></div>
   </div>`;
 }
 
-// Visite éclair : Absent ou Pas intéressé, sans IA (gratuit). Adresse prise sur la position.
-async function visiteEclair(resultat, btn) {
+// Visite éclair : Absent ou Pas intéressé, sans IA (gratuit).
+// Rien n'est enregistré sans nom, adresse et résultat (+ bilan si le prospect était là).
+let rueResultat = "";
+let ruePos = null;
+
+function viderRue() {
+  $("rue-nom").value = "";
+  $("rue-bilan").value = "";
+  rueResultat = "";
+  $("rue-adresse").value = "";
+  remplirAdresseRue();
+  majRue();
+  rendreVisitesRue();
+}
+async function remplirAdresseRue() {
+  const btn = $("btn-rue-position");
+  btn.disabled = true;
+  btn.textContent = "...";
+  try {
+    ruePos = await positionActuelle(6000);
+    if (ruePos) {
+      const a = await adresseDepuisPosition(ruePos.lat, ruePos.lon).catch(() => "");
+      if (a && !$("rue-adresse").value.trim()) $("rue-adresse").value = a;
+    } else if (!$("rue-adresse").value.trim()) toast("Position indisponible : tape l'adresse");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Ma position";
+    majRue();
+  }
+}
+function manqueRue() {
+  const manque = [];
+  if (!$("rue-nom").value.trim()) manque.push("le nom");
+  if (!$("rue-adresse").value.trim()) manque.push("l'adresse");
+  if (!rueResultat) manque.push("le résultat");
+  else if (rueResultat !== "Absent" && !$("rue-bilan").value.trim()) manque.push("le bilan");
+  return manque;
+}
+function majRue() {
+  document.querySelectorAll("[data-rue-resultat]").forEach((b) => b.classList.toggle("actif", b.dataset.rueResultat === rueResultat));
+  $("rue-bilan").hidden = !rueResultat || rueResultat === "Absent";
+  const manque = manqueRue();
+  $("btn-rue-enregistrer").disabled = manque.length > 0;
+  $("rue-manque").textContent = manque.length ? "Il manque " + manque.join(", ").replace(/, ([^,]*)$/, " et $1") + "." : "";
+}
+
+async function visiteEclair(btn) {
+  if (manqueRue().length) return majRue();
   const fin = boutonEnCours(btn, "Enregistrement...");
   try {
+    const resultat = rueResultat;
     const nom = $("rue-nom").value.trim();
-    const pos = await positionActuelle(5000);
+    const adresse = $("rue-adresse").value.trim();
+    const bilan = $("rue-bilan").value.trim();
+    const pos = ruePos;
     const maintenant = new Date().toISOString();
     const base = { marque: marqueActive(), etablissement: nom };
     // Même nom qu'une fiche existante de la marque : on met à jour celle-ci
-    const existante = nom ? trouverDoublon(base) : null;
+    const existante = trouverDoublon(base);
     const absent = resultat === "Absent";
+    const jour = new Date().toLocaleDateString("fr-FR");
+    const note = absent ? `Passage du ${jour} : absent.` : `Passage du ${jour} : pas intéressé.\n${bilan}`;
     if (existante) {
       const maj = {
         ...existante,
+        adresse: existante.adresse || adresse,
         resultat: absent ? existante.resultat || "Absent" : "Pas intéressé",
         interet: absent ? existante.interet : "froid",
         prochaine_etape: absent ? "Repasser" : "Perdu",
         date_relance: absent ? existante.date_relance : "",
         relance_faite: absent ? existante.relance_faite : true,
-        suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé" }],
+        contexte: [existante.contexte, note].filter(Boolean).join("\n\n---\n\n"),
+        suivi: [...(existante.suivi || []), { le: maintenant, action: absent ? "Passé, absent" : "Pas intéressé : " + bilan }],
         modifie_le: maintenant,
         derniere_visite: maintenant,
+        visite_rue: maintenant,
         a_envoyer: true,
       };
       stock.sauver(stock.fiches().map((x) => (x.id === existante.id ? maj : x)));
-      toast(`${existante.etablissement || "Fiche"} mise à jour : ${absent ? "absent" : "pas intéressé"}`);
+      toast(`${existante.etablissement} mise à jour : ${absent ? "absent" : "pas intéressé"}`);
     } else {
       const f = {
-        id: nouvelId(), cree_le: maintenant, marque: base.marque, etablissement: nom, resultat,
+        id: nouvelId(), cree_le: maintenant, marque: base.marque, etablissement: nom, adresse, resultat,
         interet: absent ? "inconnu" : "froid", prochaine_etape: absent ? "Repasser" : "Perdu",
-        resume: absent ? "Passé, personne sur place." : "Pas intéressé.", relance_faite: !absent, a_envoyer: true,
-        visite_eclair: true,
+        resume: absent ? "Passé, personne sur place." : bilan, contexte: note,
+        relance_faite: !absent, a_envoyer: true, visite_eclair: true, visite_rue: maintenant,
       };
-      await localiser(f, pos);
+      // Coordonnées : position GPS si l'adresse vient d'elle, sinon calculées depuis l'adresse tapée
+      if (pos && f.adresse && $("rue-adresse").dataset.auto !== "non") { f.lat = pos.lat; f.lon = pos.lon; }
+      await localiser(f, null);
       stock.sauver([f, ...stock.fiches()]);
-      toast(`${absent ? "Absent" : "Pas intéressé"} noté${f.adresse ? " · " + f.adresse : ""}`);
+      toast(`${nom} : ${absent ? "absent" : "pas intéressé"}`);
     }
-    $("rue-nom").value = "";
     majPastille();
     synchroniser();
+    viderRue();
     rendreAutour(pos);
   } finally {
     fin();
   }
+}
+
+// Visites du jour en mode rue : supprimables à tout moment
+function rendreVisitesRue() {
+  const auj = new Date().toDateString();
+  const liste = stock.fiches().filter((f) => f.visite_rue && new Date(f.visite_rue).toDateString() === auj);
+  $("rue-visites").innerHTML = liste.length
+    ? `<h2>Visites du jour <span class="or">${liste.length}</span></h2>` + liste.map((f) => `<div class="carte">
+        <h3>${echapper(f.etablissement || "Sans nom")}</h3>
+        <span class="tag">${echapper(f.resultat || "")}</span>
+        <div class="meta">${echapper(f.adresse || "")}</div>
+        <div class="actions" style="margin-top:8px"><button data-modifier="${f.id}">Ouvrir</button><button data-supprimer="${f.id}">Supprimer</button></div>
+      </div>`).join("")
+    : "";
 }
 
 // ---------- Branchements ----------
@@ -303,8 +380,27 @@ document.addEventListener("click", (e) => {
   else if (t.id === "btn-mode-rue") ouvrirRue();
   else if (t.id === "btn-rue-debrief") { quitterRue(); afficher("ecran-debrief"); }
   else if (t.id === "btn-autour") majAutour();
-  else if (t.dataset.eclair) visiteEclair(t.dataset.eclair, t);
+  else if (t.dataset.rueResultat) { rueResultat = t.dataset.rueResultat; majRue(); if (rueResultat !== "Absent") $("rue-bilan").focus(); }
+  else if (t.id === "btn-rue-enregistrer") visiteEclair(t);
+  else if (t.id === "btn-rue-position") { $("rue-adresse").value = ""; $("rue-adresse").dataset.auto = ""; remplirAdresseRue(); }
+  else if (t.dataset.supprimer && $("ecran-rue").classList.contains("actif")) setTimeout(() => { rendreVisitesRue(); rendreAutour(dernierePosition()); }, 0);
   else if (t.dataset.retirerArret) { retiresTournee.add(t.dataset.retirerArret); ouvrirTournee(); }
   else if (t.id === "btn-remettre-arrets") { retiresTournee = new Set(); ouvrirTournee(); }
   else if (t.id === "btn-tournee-retour") afficher("ecran-relances");
 });
+
+["rue-nom", "rue-bilan"].forEach((id) => $(id).addEventListener("input", majRue));
+$("rue-adresse").addEventListener("input", () => { $("rue-adresse").dataset.auto = "non"; majRue(); });
+
+// Une fois : les adresses placées loin de ta zone (ex : le mauvais Castelnau) sont recalculées
+if (!localStorage.getItem("migration-geo-1")) {
+  const ici = dernierePosition();
+  if (ici) {
+    stock.sauver(stock.fiches().map((f) => {
+      if (f.lat == null || f.adresse_auto === "position" || distance(ici, f) < 80000) return f;
+      const { lat, lon, ...reste } = f;
+      return reste;
+    }));
+    localStorage.setItem("migration-geo-1", "1");
+  }
+}

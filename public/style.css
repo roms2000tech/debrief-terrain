@@ -335,3 +335,14 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 /* Mettre à jour : rien à dicter ou écrire tant qu'aucun prospect n'est choisi */
 #ecran-debrief.attente-choix :is(#btn-micro, #micro-info, #btn-coller, #texte, #btn-analyser, #etat-analyse, #file-attente, #bandeau-brouillons, #apercu-photo) { display: none !important; }
 #ecran-debrief.mode-maj #bandeau-brouillons { display: none !important; }
+
+/* Mode rue : formulaire obligatoire */
+.rue-adresse { display: flex; gap: 8px; margin-top: 10px; }
+.rue-adresse input { flex: 1; min-width: 0; }
+.rue-adresse .btn { flex: none; }
+.eclair .btn.actif { background: var(--or); color: var(--nuit); border-color: var(--or); }
+#rue-bilan { margin-bottom: 6px; }
+#rue-manque { min-height: 18px; color: var(--doux); }
+#btn-rue-enregistrer:disabled { opacity: .45; }
+#rue-visites { margin-top: 6px; }
+#btn-rue-debrief { width: 100%; margin-top: 10px; }

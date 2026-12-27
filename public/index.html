@@ -161,13 +161,21 @@
     <!-- 1 ter. Mode rue -->
     <section id="ecran-rue" class="ecran">
       <h2 class="titre-ecran">Mode <span class="or">rue</span></h2>
-      <p class="aide">Visite éclair sans IA (gratuit). L'adresse est prise sur ta position.</p>
-      <input id="rue-nom" placeholder="Nom du commerce (facultatif)" autocomplete="off">
-      <div class="eclair">
-        <button class="btn secondaire" data-eclair="Absent">Absent</button>
-        <button class="btn secondaire" data-eclair="Pas intéressé">Pas intéressé</button>
+      <p class="aide">Visite éclair sans IA (gratuit). Nom, adresse et résultat obligatoires.</p>
+      <input id="rue-nom" placeholder="Nom du commerce" autocomplete="off">
+      <div class="rue-adresse">
+        <input id="rue-adresse" placeholder="Adresse" autocomplete="off">
+        <button type="button" id="btn-rue-position" class="btn secondaire petit-btn" aria-label="Prendre ma position">Ma position</button>
       </div>
-      <button id="btn-rue-debrief" class="btn principal">Débrief complet au micro</button>
+      <div class="eclair">
+        <button type="button" class="btn secondaire" data-rue-resultat="Absent">Absent</button>
+        <button type="button" class="btn secondaire" data-rue-resultat="Pas intéressé">Pas intéressé</button>
+      </div>
+      <textarea id="rue-bilan" rows="3" placeholder="Bilan de la conversation (obligatoire s'il était là)" autocomplete="off" hidden></textarea>
+      <p id="rue-manque" class="petit"></p>
+      <button type="button" id="btn-rue-enregistrer" class="btn principal" disabled>Enregistrer la visite</button>
+      <div id="rue-visites"></div>
+      <button id="btn-rue-debrief" class="btn secondaire">Débrief complet au micro</button>
       <div class="ligne"><h2>Autour de moi</h2><button id="btn-autour" class="btn lien petit-btn">Actualiser</button></div>
       <p id="autour-info" class="petit"></p>
       <div id="autour-liste"></div>

@@ -79,10 +79,33 @@ $("form-verrou").addEventListener("submit", async (e) => {
     if (!connue) { $("verrou-info").textContent = "Pas de réseau : il en faut une première fois pour vérifier le code."; return; }
     if ((await empreinte(code)) !== connue) { $("verrou-info").textContent = "Code incorrect"; $("verrou-code").value = ""; return; }
   }
+  ouvrirAvecCode(code);
+});
+
+function ouvrirAvecCode(code) {
+  clearTimeout(attenteCode);
   codeSession = code;
   session.prolonger();
   $("verrou").hidden = true;
+  $("verrou-code").blur();
   miseAJour();
+}
+
+// Pas de bouton à toucher : l'appli s'ouvre dès que le bon code est tapé.
+// Code déjà validé sur ce téléphone : comparaison immédiate avec son empreinte.
+// Sinon (première fois) : vérification auprès du serveur après une courte pause.
+let attenteCode = null;
+$("verrou-code").addEventListener("input", async () => {
+  clearTimeout(attenteCode);
+  $("verrou-info").textContent = "";
+  const code = $("verrou-code").value.trim();
+  if (code.length < 4) return;
+  const connue = localStorage.getItem("code-empreinte");
+  if (connue && (await empreinte(code)) === connue) {
+    if ($("verrou-code").value.trim() === code) ouvrirAvecCode(code);
+    return;
+  }
+  attenteCode = setTimeout(() => $("form-verrou").requestSubmit(), connue ? 900 : 500);
 });
 
 // Retour sur l'appli : on vérifie que la session n'a pas expiré

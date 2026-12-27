@@ -170,7 +170,8 @@ async function ouvrirTournee() {
     : "Aucune relance ni RDV du jour avec une adresse.";
   $("btn-google-maps").hidden = !ordre.length;
   $("btn-google-maps").onclick = () => window.open(lienGoogleMaps(ordre), "_blank");
-  $("tournee-liste").innerHTML = ordre.map((f, k) => `<div class="carte arret">
+  fermerLieu();
+  $("tournee-liste").innerHTML = ordre.map((f, k) => `<div class="carte arret" data-lieu="${f.id}" data-num="${k + 1}">
       <span class="num-arret">${k + 1}</span>
       <div class="arret-texte"><h3>${echapper(f.etablissement || "Sans nom")}</h3>
       <div class="meta">${f.marque ? `<span class="tag">${echapper(f.marque)}</span> ` : ""}${echapper(f.adresse || "")} <button class="lien-adresse" data-adresse-arret="${f.id}">modifier</button></div>
@@ -199,7 +200,9 @@ function dessinerCarte(pos, ordre) {
   const points = [];
   if (pos) { L.circleMarker([pos.lat, pos.lon], { radius: 8, color: "#6fa8ff", fillOpacity: 0.9 }).addTo(carteTournee); points.push([pos.lat, pos.lon]); }
   ordre.forEach((f, k) => {
-    L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "marqueur", html: String(k + 1), iconSize: [28, 28] }) }).addTo(carteTournee);
+    L.marker([f.lat, f.lon], { icon: L.divIcon({ className: "marqueur", html: String(k + 1), iconSize: [28, 28] }) })
+      .on("click", () => montrerLieu(f.id, k + 1))
+      .addTo(carteTournee);
     points.push([f.lat, f.lon]);
   });
   if (points.length > 1) L.polyline(points, { color: "#f0be22", weight: 3, dashArray: "6 6" }).addTo(carteTournee);
@@ -452,3 +455,65 @@ async function changerAdresse(id, btn) {
   }
   ouvrirTournee();
 }
+
+// Fiche façon Google Maps quand on touche un point de la carte (ou un arrêt de la liste)
+const ICONES_LIEU = {
+  adresse: '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+  tel: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  contact: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  activite: '<path d="M4 9l2-5h12l2 5M4 9v11h16V9M4 9h16M9 20v-6h6v6"/>',
+  suite: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  resume: '<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  route: '<path d="M12 2l9 9-9 9-9-9z"/><path d="M10 14v-3h4l-1.5-1.5M14 11l-1.5 1.5"/>',
+  sms: '<path d="M4 5h16v11H9l-5 4z"/>',
+  fiche: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  micro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+};
+const icone = (n) => `<svg viewBox="0 0 24 24">${ICONES_LIEU[n]}</svg>`;
+
+function montrerLieu(id, num) {
+  const f = stock.fiches().find((x) => x.id === id);
+  if (!f) return;
+  const tel = String(f.telephone || "").replace(/[^\d+]/g, "");
+  const quand = rdvOuvert(f) ? `RDV ${quandRdv ? quandRdv(f) : dateFr(f.date_rdv)}` : f.date_relance && !f.relance_faite ? `Relance prévue le ${dateFr(f.date_relance)}` : "";
+  const dernier = f.derniere_visite || f.modifie_le || f.cree_le;
+  const infos = [
+    ["adresse", f.adresse],
+    ["tel", f.telephone && `<a href="tel:${tel}">${echapper(f.telephone)}</a>`, true],
+    ["mail", f.email && `<a href="mailto:${echapper(f.email)}">${echapper(f.email)}</a>`, true],
+    ["contact", [f.decideur, f.role].filter(Boolean).join(", ") + (f.est_decideur === "oui" ? " · décideur" : f.autre_decideur ? " · décide : " + f.autre_decideur : "")],
+    ["activite", f.activite],
+    ["suite", [f.prochaine_etape, dernier ? "dernier passage le " + new Date(dernier).toLocaleDateString("fr-FR") : ""].filter(Boolean).join(" · ")],
+    ["resume", f.resume],
+  ].filter(([, v]) => String(v || "").trim());
+  const actions = [
+    `<a class="action-lieu" href="https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lon}" target="_blank" rel="noopener"><span>${icone("route")}</span>Itinéraire</a>`,
+    tel ? `<a class="action-lieu" href="tel:${tel}"><span>${icone("tel")}</span>Appeler</a>` : "",
+    tel && f.brouillon_relance ? `<a class="action-lieu" href="sms:${tel}&body=${encodeURIComponent(f.brouillon_relance)}"><span>${icone("sms")}</span>SMS</a>` : "",
+    `<button class="action-lieu" data-modifier="${f.id}"><span>${icone("fiche")}</span>Fiche</button>`,
+    `<button class="action-lieu" data-maj="${f.id}"><span>${icone("micro")}</span>Dicter</button>`,
+  ].join("");
+  $("fiche-lieu").innerHTML = `
+    <button class="fermer-lieu" data-fermer-lieu aria-label="Fermer">×</button>
+    ${f.photo ? `<img class="photo-lieu" src="${f.photo}" alt="">` : ""}
+    <div class="corps-lieu">
+      <h3>${num ? `<span class="num-lieu">${num}</span>` : ""}${echapper(f.etablissement || "Sans nom")}</h3>
+      <div class="sous-lieu">${[f.marque, f.resultat, f.interet && f.interet !== "inconnu" ? "intérêt " + f.interet : ""].filter(Boolean).map(echapper).join(" · ")}</div>
+      ${quand ? `<div class="quand-lieu">${echapper(quand)}</div>` : ""}
+      <div class="actions-lieu">${actions}</div>
+      <ul class="infos-lieu">${infos.map(([n, v, html]) => `<li>${icone(n)}<span>${html ? v : echapper(v)}</span></li>`).join("")}</ul>
+    </div>`;
+  $("fiche-lieu").hidden = false;
+  document.querySelectorAll("#tournee-liste .arret").forEach((c) => c.classList.toggle("choisi", c.dataset.lieu === id));
+  if (carteTournee && f.lat != null) carteTournee.panTo([f.lat, f.lon]);
+}
+function fermerLieu() {
+  $("fiche-lieu").hidden = true;
+  document.querySelectorAll("#tournee-liste .arret.choisi").forEach((c) => c.classList.remove("choisi"));
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-fermer-lieu]")) return fermerLieu();
+  const carte = e.target.closest("#tournee-liste .arret[data-lieu]");
+  if (carte && !e.target.closest("button, a, input")) montrerLieu(carte.dataset.lieu, +carte.dataset.num);
+});
